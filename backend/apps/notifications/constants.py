@@ -21,3 +21,4 @@ class NotificationType:
     REFUND_PAID = "refund_paid"
     REFUND_FAILED = "refund_failed"
     NEW_MESSAGE = "new_message"
+    REVIEW_RECEIVED = "review_received"

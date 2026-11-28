@@ -223,6 +223,7 @@ REST_FRAMEWORK = {
         "booking_action_write": config("DJANGO_BOOKING_ACTION_THROTTLE_RATE", default="80/hour"),
         "message_start": config("DJANGO_MESSAGE_START_THROTTLE_RATE", default="40/hour"),
         "message_write": config("DJANGO_MESSAGE_WRITE_THROTTLE_RATE", default="240/hour"),
+        "account_delete": config("DJANGO_ACCOUNT_DELETE_THROTTLE_RATE", default="5/hour"),
     },
 }
 

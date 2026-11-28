@@ -19,6 +19,11 @@ type AuthScreenProps = {
   onSwitchMode: (mode: AuthMode) => void;
 };
 
+function normalizePhoneForApi(value: string) {
+  const compact = value.trim().replace(/[()\s-]/g, "");
+  return compact.startsWith("00") ? `+${compact.slice(2)}` : compact;
+}
+
 export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [loading, setLoading] = useState(false);
@@ -75,6 +80,12 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
       setErrorKind("form");
       return;
     }
+    const normalizedPhone = normalizePhoneForApi(form.phone);
+    if (mode === "register" && normalizedPhone && !/^\+\d{7,15}$/.test(normalizedPhone)) {
+      setError("Enter your phone number with a country code, for example +233 24 123 4567.");
+      setErrorKind("form");
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -90,7 +101,7 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
           : await api.register({
               username: form.username,
               email: form.email,
-              phone: form.phone,
+              phone: normalizedPhone,
               password: form.password,
               display_name: form.username,
             });
@@ -207,7 +218,7 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
                 leftAccessory={<MaterialCommunityIcons name="email-outline" size={20} color={theme.semanticColors.textMuted} />}
               />
               <TextField
-                label="Phone"
+                label="Phone with country code"
                 value={form.phone}
                 onChangeText={(value) => {
                   setError(null);
@@ -215,6 +226,7 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
                   setForm((current) => ({ ...current, phone: value }));
                 }}
                 keyboardType="phone-pad"
+                helperText="Optional. Example: +233 24 123 4567"
                 leftAccessory={<MaterialCommunityIcons name="phone-outline" size={20} color={theme.semanticColors.textMuted} />}
               />
             </>
@@ -259,7 +271,7 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
               <ActivityIndicator size="small" color={theme.semanticColors.primary} />
               <View style={styles.connectionCopy}>
                 <Text style={styles.connectionTitle}>Connecting</Text>
-                <Text style={styles.connectionBody}>We’re reaching the Musicians Arena server now.</Text>
+                <Text style={styles.connectionBody}>We’re reaching the Musician's Arena server now.</Text>
               </View>
             </View>
           ) : null}

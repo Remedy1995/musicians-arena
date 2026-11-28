@@ -16,7 +16,7 @@ function getNetworkErrorMessage(error: unknown) {
     return "The connection took too long. Check your internet and try again.";
   }
 
-  return "We couldn't reach Musicians Arena. Check your internet connection and try again.";
+  return "We couldn't reach Musician's Arena. Check your internet connection and try again.";
 }
 
 export class ApiError extends Error {
@@ -169,7 +169,7 @@ function apiMultipartRequest<T>(
     };
 
     request.onerror = () => {
-      reject(new ApiError("We couldn't reach Musicians Arena. Check your internet connection and try again.", 0));
+      reject(new ApiError("We couldn't reach Musician's Arena. Check your internet connection and try again.", 0));
     };
 
     request.ontimeout = () => {

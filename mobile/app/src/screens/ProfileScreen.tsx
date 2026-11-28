@@ -54,6 +54,10 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
     accountNumber: "",
     bankCode: "",
   });
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null);
+  const [deleteAccountSubmitting, setDeleteAccountSubmitting] = useState(false);
   const [portfolioFilter, setPortfolioFilter] = useState<"all" | "image" | "video" | "audio" | "link">("all");
   const [portfolioEntryMode, setPortfolioEntryMode] = useState<"upload" | "link">("upload");
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
@@ -178,7 +182,29 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
               <Text style={styles.signOutLabel}>Sign out</Text>
             </Pressable>
           </View>
+          <View style={styles.signOutRow}>
+            <MaterialCommunityIcons name="trash-can-outline" size={18} color={theme.semanticColors.danger} />
+            <Pressable
+              onPress={() => {
+                setDeleteAccountError(null);
+                setDeleteAccountPassword("");
+                setDeleteAccountOpen(true);
+              }}
+              style={styles.signOutButton}
+            >
+              <Text style={styles.deleteAccountLabel}>Delete account</Text>
+            </Pressable>
+          </View>
         </View>
+        <DeleteAccountModal
+          visible={deleteAccountOpen}
+          password={deleteAccountPassword}
+          error={deleteAccountError}
+          submitting={deleteAccountSubmitting}
+          onChangePassword={setDeleteAccountPassword}
+          onClose={() => setDeleteAccountOpen(false)}
+          onConfirm={() => void handleDeleteAccount()}
+        />
       </Screen>
     );
   }
@@ -533,7 +559,29 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
             <Text style={styles.signOutLabel}>Sign out</Text>
           </Pressable>
         </View>
+        <View style={styles.signOutRow}>
+          <MaterialCommunityIcons name="trash-can-outline" size={18} color={theme.semanticColors.danger} />
+          <Pressable
+            onPress={() => {
+              setDeleteAccountError(null);
+              setDeleteAccountPassword("");
+              setDeleteAccountOpen(true);
+            }}
+            style={styles.signOutButton}
+          >
+            <Text style={styles.deleteAccountLabel}>Delete account</Text>
+          </Pressable>
+        </View>
       </View>
+      <DeleteAccountModal
+        visible={deleteAccountOpen}
+        password={deleteAccountPassword}
+        error={deleteAccountError}
+        submitting={deleteAccountSubmitting}
+        onChangePassword={setDeleteAccountPassword}
+        onClose={() => setDeleteAccountOpen(false)}
+        onConfirm={() => void handleDeleteAccount()}
+      />
 
       <Modal animationType="slide" visible={portfolioOpen} onRequestClose={() => setPortfolioOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
@@ -716,6 +764,23 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
       </Modal>
     </Screen>
   );
+
+  async function handleDeleteAccount() {
+    if (!deleteAccountPassword) {
+      setDeleteAccountError("Enter your password to confirm account deletion.");
+      return;
+    }
+    setDeleteAccountSubmitting(true);
+    setDeleteAccountError(null);
+    try {
+      await api.deleteAccount(token, deleteAccountPassword);
+      onSignOut();
+    } catch (caught) {
+      setDeleteAccountError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to delete this account.");
+    } finally {
+      setDeleteAccountSubmitting(false);
+    }
+  }
 
   async function handleSave() {
     setSaving(true);
@@ -1113,6 +1178,108 @@ async function appendUploadFile(
   }
 }
 
+function DeleteAccountModal({
+  visible,
+  password,
+  error,
+  submitting,
+  onChangePassword,
+  onClose,
+  onConfirm,
+}: {
+  visible: boolean;
+  password: string;
+  error: string | null;
+  submitting: boolean;
+  onChangePassword: (value: string) => void;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Modal transparent animationType="fade" visible={visible} onRequestClose={onClose}>
+      <ModalSurface style={deleteAccountStyles.overlay}>
+        <View style={deleteAccountStyles.card}>
+          <View style={deleteAccountStyles.header}>
+            <MaterialCommunityIcons name="alert-circle-outline" size={22} color={theme.semanticColors.danger} />
+            <Text style={deleteAccountStyles.title}>Delete your account</Text>
+          </View>
+          <Text style={deleteAccountStyles.body}>
+            This permanently deactivates your account and removes your personal details. Booking and payment
+            history is kept for legal and accounting records, but your profile, portfolio, and messages will no
+            longer be accessible. This cannot be undone.
+          </Text>
+          <TextField
+            label="Confirm your password"
+            value={password}
+            onChangeText={onChangePassword}
+            secureTextEntry
+            placeholder="Enter your password"
+          />
+          {error ? <Text style={deleteAccountStyles.error}>{error}</Text> : null}
+          <View style={deleteAccountStyles.actions}>
+            <View style={deleteAccountStyles.actionItem}>
+              <SecondaryButton label="Cancel" onPress={onClose} />
+            </View>
+            <View style={deleteAccountStyles.actionItem}>
+              <SecondaryButton
+                label={submitting ? "Deleting..." : "Delete account"}
+                destructive
+                onPress={() => {
+                  if (!submitting) onConfirm();
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </ModalSurface>
+    </Modal>
+  );
+}
+
+const deleteAccountStyles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    justifyContent: "center",
+    padding: theme.layout.screenPadding,
+    backgroundColor: theme.semanticColors.overlay,
+  },
+  card: {
+    gap: theme.spacing[3],
+    padding: theme.spacing[5],
+    borderRadius: theme.radius.xl,
+    backgroundColor: theme.semanticColors.surface,
+    ...theme.shadows.floating,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  title: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.xl,
+    color: theme.semanticColors.textPrimary,
+  },
+  body: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.sm,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.semanticColors.textSecondary,
+  },
+  error: {
+    fontFamily: theme.typography.fontFamily.bodyMedium,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.danger,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: theme.spacing[3],
+  },
+  actionItem: {
+    flex: 1,
+  },
+});
+
 const styles = StyleSheet.create({
   accountActions: {
     gap: theme.spacing[2],
@@ -1140,6 +1307,11 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.sm,
     color: theme.colors.ember[600],
+  },
+  deleteAccountLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.danger,
   },
   header: {
     gap: theme.spacing[2],

@@ -58,6 +58,8 @@ export type OrganizerProfile = {
   location: string;
   description: string;
   client_type: string;
+  average_rating: string | number;
+  review_count: number;
 };
 
 export type TalentSkillItem = {
@@ -427,6 +429,17 @@ export type NotificationItem = {
 
 export type NotificationUnreadCount = {
   unread_count: number;
+};
+
+export type ReviewItem = {
+  id: string;
+  booking: string;
+  reviewer_id: string;
+  reviewer_username: string;
+  reviewee_id: string;
+  rating: number;
+  comment: string;
+  created_at: string;
 };
 
 export type PushDevice = {

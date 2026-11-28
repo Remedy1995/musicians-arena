@@ -140,6 +140,16 @@ class AddCapabilitySerializer(serializers.Serializer):
         return attrs
 
 
+class DeleteAccountSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True)
+
+    def validate_password(self, value):
+        user = self.context["request"].user
+        if not user.check_password(value):
+            raise serializers.ValidationError("Your password is incorrect.")
+        return value
+
+
 class AuthResponseSerializer(serializers.Serializer):
     token = serializers.CharField()
     token_expires_at = serializers.DateTimeField()

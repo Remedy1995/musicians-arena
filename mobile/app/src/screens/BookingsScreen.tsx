@@ -4,7 +4,7 @@ import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "r
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
-import { BookingItem, BookingPaymentSummary, DisputeItem, UserSummary } from "../services/api/types";
+import { BookingItem, BookingPaymentSummary, DisputeItem, ReviewItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { BookingCard } from "../components/BookingCard";
@@ -112,6 +112,12 @@ export function BookingsScreen({
     reference: string;
   } | null>(null);
   const [loadingPaymentSummary, setLoadingPaymentSummary] = useState(false);
+  const [bookingReviews, setBookingReviews] = useState<ReviewItem[]>([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [form, setForm] = useState({
     quotedAmount: "",
     depositAmount: "",
@@ -135,6 +141,11 @@ export function BookingsScreen({
   const talentWaitingFallback = Boolean(role === "talent" && effectiveStatus === "countered" && !negotiationCanRespond);
   const talentCanTrack = role === "talent" && Boolean(selectedBooking) && !negotiationCanRespond;
   const isClientRespondingToCounteroffer = role === "client" && canRespondToCounteroffer;
+  const myReview = useMemo(
+    () => bookingReviews.find((review) => review.reviewer_id === currentUser.id) ?? null,
+    [bookingReviews, currentUser.id],
+  );
+  const reviewCounterpartLabel = selectedBooking ? (role === "client" ? selectedBooking.talent.username : selectedBooking.client.username) : "";
 
   useEffect(() => {
     if (!focusedBookingId) return;
@@ -145,6 +156,19 @@ export function BookingsScreen({
       setFocusedBookingId(null);
     }
   }, [bookings, focusedBookingId, setFocusedBookingId]);
+
+  useEffect(() => {
+    if (!selectedBooking || !actionOpen || getEffectiveBookingStatus(selectedBooking) !== "completed") {
+      setBookingReviews([]);
+      return;
+    }
+    void api
+      .bookingReviews(token, selectedBooking.id)
+      .then(setBookingReviews)
+      .catch((caught) => {
+        setReviewError(caught instanceof ApiError ? caught.message : "Unable to load reviews right now.");
+      });
+  }, [actionOpen, selectedBooking, token]);
 
   useEffect(() => {
     if (!selectedBooking || !actionOpen) return;
@@ -271,7 +295,7 @@ export function BookingsScreen({
                   return contact.phone || contact.email ? (
                     <View style={styles.contactCard}>
                       <Text style={styles.contactCardTitle}>Contact details</Text>
-                      {contact.phone ? <Text style={styles.summaryMeta}>Phone: {contact.phone}</Text> : null}
+                      {contact.phone ? <Text style={styles.summaryMeta}>Phone: {formatPhone(contact.phone)}</Text> : null}
                       {contact.email ? <Text style={styles.summaryMeta}>Email: {contact.email}</Text> : null}
                     </View>
                   ) : null;
@@ -361,7 +385,7 @@ export function BookingsScreen({
                 <Text style={styles.paymentLine}>Balance due: {formatMoney(selectedBooking.currency_code, paymentSummary?.balance_amount || selectedBooking.balance_amount)}</Text>
                 <Text style={styles.paymentLine}>Balance paid: {formatMoney(selectedBooking.currency_code, paymentSummary?.balance_paid)}</Text>
                 <Text style={styles.paymentLine}>Total paid: {formatMoney(selectedBooking.currency_code, paymentSummary?.total_paid)}</Text>
-                <Text style={styles.paymentLine}>Held by app: {formatMoney(selectedBooking.currency_code, paymentSummary?.held_amount)}</Text>
+                <Text style={styles.paymentLine}>Verified in Paystack balance: {formatMoney(selectedBooking.currency_code, paymentSummary?.held_amount)}</Text>
                 <Text style={styles.paymentLine}>Outstanding: {formatMoney(selectedBooking.currency_code, paymentSummary?.outstanding_amount)}</Text>
                 {paymentSummary?.refund_due_amount && Number(paymentSummary.refund_due_amount) > 0 ? (
                   <Text style={styles.paymentLine}>Refund due: {formatMoney(selectedBooking.currency_code, paymentSummary.refund_due_amount)}</Text>
@@ -380,9 +404,10 @@ export function BookingsScreen({
                 ) : null}
                 {role === "talent" ? (
                   <>
-                    <Text style={styles.paymentLine}>Projected commission: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_commission_amount)}</Text>
-                    <Text style={styles.paymentLine}>Projected payout: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_payout_amount)}</Text>
-                    <Text style={styles.paymentLine}>Payout pending release: {formatMoney(selectedBooking.currency_code, paymentSummary?.payout_due_amount)}</Text>
+                    <Text style={styles.paymentLine}>Estimated platform fee: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_commission_amount)}</Text>
+                    <Text style={styles.paymentLine}>Estimated talent payout: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_payout_amount)}</Text>
+                    <Text style={styles.paymentLine}>Payout awaiting release: {formatMoney(selectedBooking.currency_code, paymentSummary?.payout_due_amount)}</Text>
+                    <Text style={styles.paymentHint}>The estimate becomes payable after the event, organizer completion confirmation, and successful Paystack transfer.</Text>
                   </>
                 ) : null}
                 {loadingPaymentSummary ? <Text style={styles.paymentHint}>Refreshing payment summary...</Text> : null}
@@ -416,6 +441,42 @@ export function BookingsScreen({
                   </View>
                 ) : null}
               </View>
+              {effectiveStatus === "completed" ? (
+                <View style={styles.reviewCard}>
+                  <Text style={styles.sectionMiniTitle}>Rate this experience</Text>
+                  {myReview ? (
+                    <View style={styles.myReviewSummary}>
+                      <View style={styles.starRow}>
+                        {[1, 2, 3, 4, 5].map((value) => (
+                          <MaterialCommunityIcons
+                            key={value}
+                            name={value <= myReview.rating ? "star" : "star-outline"}
+                            size={20}
+                            color={theme.colors.gold[500]}
+                          />
+                        ))}
+                      </View>
+                      {myReview.comment ? <Text style={styles.helperText}>{myReview.comment}</Text> : null}
+                      <Text style={styles.paymentHint}>You reviewed this booking on {formatTimestamp(myReview.created_at)}.</Text>
+                    </View>
+                  ) : (
+                    <>
+                      <Text style={styles.helperText}>
+                        Share how working with {reviewCounterpartLabel} went. Your rating helps others choose with confidence.
+                      </Text>
+                      <SecondaryButton
+                        label="Leave a review"
+                        onPress={() => {
+                          setReviewRating(0);
+                          setReviewComment("");
+                          setReviewError(null);
+                          setReviewOpen(true);
+                        }}
+                      />
+                    </>
+                  )}
+                </View>
+              ) : null}
               {role === "talent" && (waitingForOtherParty || talentWaitingFallback || talentCanTrack) ? (
                 <View style={styles.offerDecisionCard}>
                   <Text style={styles.sectionMiniTitle}>Current next step</Text>
@@ -470,8 +531,9 @@ export function BookingsScreen({
                       />
                     ) : null}
                     {effectiveStatus === "awaiting_deposit" ? (
-                      <SecondaryButton
-                        label="Pay deposit"
+                      <PrimaryButton
+                        label={submitting ? "Opening checkout..." : "Pay deposit to secure booking"}
+                        disabled={submitting}
                         onPress={() => {
                           void handlePaystackPayment("deposit");
                         }}
@@ -748,8 +810,81 @@ export function BookingsScreen({
           </ScrollView>
         </ModalSurface>
       </Modal>
+      <Modal
+        transparent
+        animationType="fade"
+        visible={reviewOpen}
+        onRequestClose={() => setReviewOpen(false)}
+      >
+        <ModalSurface style={styles.confirmOverlay}>
+          <View style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>Rate {reviewCounterpartLabel}</Text>
+            <Text style={styles.confirmBody}>This is shared once you submit and cannot be edited afterward.</Text>
+            <View style={styles.starPickerRow}>
+              {[1, 2, 3, 4, 5].map((value) => (
+                <Pressable
+                  key={value}
+                  onPress={() => setReviewRating(value)}
+                  accessibilityLabel={`${value} star${value === 1 ? "" : "s"}`}
+                  hitSlop={8}
+                >
+                  <MaterialCommunityIcons
+                    name={value <= reviewRating ? "star" : "star-outline"}
+                    size={32}
+                    color={theme.colors.gold[500]}
+                  />
+                </Pressable>
+              ))}
+            </View>
+            <TextField
+              label="Comment (optional)"
+              value={reviewComment}
+              onChangeText={setReviewComment}
+              multiline
+              placeholder="What stood out about this booking?"
+            />
+            {reviewError ? <Text style={styles.error}>{reviewError}</Text> : null}
+            <View style={styles.confirmActions}>
+              <View style={styles.confirmActionItem}>
+                <SecondaryButton label="Cancel" onPress={() => setReviewOpen(false)} />
+              </View>
+              <View style={styles.confirmActionItem}>
+                <PrimaryButton
+                  label={reviewSubmitting ? "Submitting..." : "Submit review"}
+                  disabled={reviewSubmitting}
+                  onPress={() => {
+                    void handleSubmitReview();
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        </ModalSurface>
+      </Modal>
     </Screen>
   );
+
+  async function handleSubmitReview() {
+    if (!selectedBooking) return;
+    if (reviewRating < 1) {
+      setReviewError("Choose a star rating before submitting.");
+      return;
+    }
+    setReviewSubmitting(true);
+    setReviewError(null);
+    try {
+      const review = await api.createBookingReview(token, selectedBooking.id, {
+        rating: reviewRating,
+        comment: reviewComment.trim() || undefined,
+      });
+      setBookingReviews((current) => [review, ...current]);
+      setReviewOpen(false);
+    } catch (caught) {
+      setReviewError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to submit this review.");
+    } finally {
+      setReviewSubmitting(false);
+    }
+  }
 
   async function handleBookingAction(
     action: "accept" | "reject" | "cancel" | "confirm" | "complete" | "report_no_show",
@@ -759,15 +894,22 @@ export function BookingsScreen({
     setSubmitting(true);
     setActionError(null);
     try {
-      await api.bookingAction(token, selectedBooking.id, {
+      const updatedBooking = await api.bookingAction(token, selectedBooking.id, {
         action,
         no_show_party: noShowParty,
         quoted_amount: action === "accept" ? acceptTerms.quotedAmount : undefined,
         deposit_amount: action === "accept" ? acceptTerms.depositAmount : undefined,
         balance_amount: action === "accept" ? acceptTerms.balanceAmount : undefined,
       });
-      closeModal();
       await marketplace.refresh();
+      if (role === "client" && updatedBooking.status === "awaiting_deposit") {
+        // Keep the organizer on the payment step after the talent accepts.
+        setSelectedBookingId(updatedBooking.id);
+        setActionOpen(true);
+        setPaymentSummary(await api.bookingPaymentSummary(token, updatedBooking.id));
+      } else {
+        closeModal();
+      }
     } catch (caught) {
       setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to update booking.");
     } finally {
@@ -880,10 +1022,12 @@ async function handleCounteroffer() {
     setActionOpen(false);
     setDisputeOpen(false);
     setHistoryOpen(false);
+    setReviewOpen(false);
     setActiveActionForm(null);
     setSelectedBookingId(null);
     setPaymentSummary(null);
     setPaystackCheckout(null);
+    setBookingReviews([]);
     setForm({
       quotedAmount: "",
       depositAmount: "",
@@ -966,6 +1110,13 @@ function getEffectiveBookingStatus(booking: Pick<BookingItem, "status" | "latest
 function formatMoney(currencyCode: string, amount?: string | null) {
   if (!amount) return `${currencyCode} -`;
   return `${currencyCode} ${Number(amount).toLocaleString()}`;
+}
+
+function formatPhone(phone: string) {
+  const normalized = phone.replace(/[^\d+]/g, "");
+  if (normalized.startsWith("233") && !normalized.startsWith("+")) return `+${normalized}`;
+  if (normalized.startsWith("0") && normalized.length === 10) return `+233 ${normalized.slice(1)}`;
+  return phone;
 }
 
 function toNumber(value?: string | null) {
@@ -1546,5 +1697,57 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.bodyMedium,
     fontSize: theme.typography.size.sm,
     color: theme.semanticColors.danger,
+  },
+  reviewCard: {
+    gap: theme.spacing[3],
+    padding: theme.spacing[4],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.accentSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.gold[300],
+  },
+  myReviewSummary: {
+    gap: theme.spacing[2],
+  },
+  starRow: {
+    flexDirection: "row",
+    gap: theme.spacing[1],
+  },
+  starPickerRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: theme.spacing[2],
+    paddingVertical: theme.spacing[2],
+  },
+  confirmOverlay: {
+    flex: 1,
+    justifyContent: "center",
+    padding: theme.layout.screenPadding,
+    backgroundColor: theme.semanticColors.overlay,
+  },
+  confirmCard: {
+    gap: theme.spacing[3],
+    padding: theme.spacing[5],
+    borderRadius: theme.radius.xl,
+    backgroundColor: theme.semanticColors.surface,
+    ...theme.shadows.floating,
+  },
+  confirmTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.xl,
+    color: theme.semanticColors.textPrimary,
+  },
+  confirmBody: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.sm,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.semanticColors.textSecondary,
+  },
+  confirmActions: {
+    flexDirection: "row",
+    gap: theme.spacing[3],
+  },
+  confirmActionItem: {
+    flex: 1,
   },
 });

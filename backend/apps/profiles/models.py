@@ -72,6 +72,8 @@ class ClientProfile(TimeStampedUUIDModel):
     location = models.CharField(max_length=255, blank=True)
     description = models.TextField(blank=True)
     client_type = models.CharField(max_length=32, choices=ClientType.choices, default=ClientType.INDIVIDUAL)
+    average_rating = models.DecimalField(max_digits=3, decimal_places=2, default=0)
+    review_count = models.PositiveIntegerField(default=0)
 
     def __str__(self):
         return self.organization_name or self.user.username

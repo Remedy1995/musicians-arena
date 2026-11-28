@@ -10,6 +10,7 @@ api_v1_patterns = [
     path("auth/", include("apps.accounts.urls")),
     path("profiles/", include("apps.profiles.urls")),
     path("bookings/", include("apps.bookings.urls")),
+    path("", include("apps.reviews.urls")),
     path("gigs/", include("apps.gigs.urls")),
     path("payments/", include("apps.payments.urls")),
     path("messaging/", include("apps.messaging.urls")),

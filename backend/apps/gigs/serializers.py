@@ -311,6 +311,19 @@ class GigInterestStatusSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Invalid organizer action for gig interest.")
         return value
 
+    def validate(self, attrs):
+        current = self.instance.status if self.instance else None
+        target = attrs.get("status")
+        allowed = {
+            GigInterest.Status.INTERESTED: {GigInterest.Status.SHORTLISTED, GigInterest.Status.INVITED, GigInterest.Status.DECLINED},
+            GigInterest.Status.SHORTLISTED: {GigInterest.Status.INVITED, GigInterest.Status.DECLINED},
+        }
+        if current is not None and target not in allowed.get(current, set()):
+            raise serializers.ValidationError(
+                f"This applicant is already {current.replace('_', ' ')}. Refresh the list before trying another action."
+            )
+        return attrs
+
 
 class GigInterestConversionSerializer(serializers.Serializer):
     quoted_amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)

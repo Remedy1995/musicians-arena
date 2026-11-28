@@ -7,6 +7,7 @@ from rest_framework import serializers
 from apps.bookings.models import Booking, BookingOffer, Dispute
 from apps.payments.services import (
     apply_cancellation_policy,
+    event_end_at,
     payment_totals,
     prepare_booking_payment_policy,
     release_completion_payout,
@@ -218,6 +219,8 @@ class BookingActionSerializer(serializers.Serializer):
                 raise serializers.ValidationError("Only confirmed bookings can be completed.")
             if not payment_totals(booking)["is_fully_funded"]:
                 raise serializers.ValidationError("The remaining balance must be paid before completion can be confirmed.")
+            if timezone.now() < event_end_at(booking):
+                raise serializers.ValidationError("Completion can be confirmed after the scheduled event has ended.")
         elif action == "report_no_show":
             no_show_party = attrs.get("no_show_party")
             if not no_show_party:

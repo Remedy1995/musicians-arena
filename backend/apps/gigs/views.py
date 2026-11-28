@@ -53,17 +53,17 @@ class GigListCreateView(ScopedWriteThrottleMixin, generics.ListCreateAPIView):
         )
         user = self.request.user
         if not user.is_authenticated:
-            return queryset.filter(status=Gig.Status.OPEN, visibility=Gig.Visibility.PUBLIC)
+            return queryset.filter(status=Gig.Status.OPEN, visibility=Gig.Visibility.PUBLIC, organizer__is_active=True)
 
         if user.has_capability("talent"):
-            queryset = queryset.filter(status=Gig.Status.OPEN).filter(
+            queryset = queryset.filter(status=Gig.Status.OPEN, organizer__is_active=True).filter(
                 Q(visibility=Gig.Visibility.PUBLIC)
                 | Q(visibility=Gig.Visibility.VERIFIED_ONLY, organizer__isnull=False)
                 | Q(organizer=user)
             )
             return queryset.distinct()
 
-        return queryset.filter(status=Gig.Status.OPEN)
+        return queryset.filter(status=Gig.Status.OPEN, organizer__is_active=True)
 
     def get_serializer_class(self):
         if self.request.method == "POST":
@@ -112,6 +112,7 @@ class GigDetailView(ScopedWriteThrottleMixin, generics.RetrieveUpdateAPIView):
     def get_queryset(self):
         return (
             Gig.objects.select_related("organizer", "organizer__profile", "event_type")
+            .filter(organizer__is_active=True)
             .prefetch_related("required_categories__category", "interests__talent", "interests__talent__profile")
             .annotate(interests_count=Count("interests", distinct=True))
         )
@@ -253,8 +254,10 @@ class GigInvitationResponseView(ScopedWriteThrottleMixin, generics.UpdateAPIView
         interest = self.get_object()
         if request.user.id != interest.talent_id:
             raise PermissionDenied("Only the invited talent can respond to this invitation.")
+        if interest.status == GigInterest.Status.INVITE_ACCEPTED:
+            raise ValidationError("This invitation has already been accepted. Continue with the booking conversation.")
         if interest.status != GigInterest.Status.INVITED or interest.initiated_by != GigInterest.InitiatedBy.ORGANIZER:
-            raise ValidationError("This invitation is no longer awaiting a response.")
+            raise ValidationError("This invitation is no longer available for a response. Refresh to see the next step.")
         serializer = self.get_serializer(interest, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         interest.status = serializer.validated_data["status"]

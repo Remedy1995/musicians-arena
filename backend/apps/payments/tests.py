@@ -1,5 +1,6 @@
 from decimal import Decimal
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -7,6 +8,7 @@ from django.utils import timezone
 from unittest.mock import patch
 
 from apps.bookings.models import Booking
+from apps.bookings.serializers import BookingActionSerializer
 from apps.payments.models import Payment, Payout, PayoutRecipient, Refund
 from apps.payments.services import (
     apply_cancellation_policy,
@@ -110,6 +112,37 @@ class BookingPaymentPolicyTests(TestCase):
             booking.payments.filter(fund_state=Payment.FundState.RELEASE_PENDING).count(),
             2,
         )
+
+    def test_completion_is_not_available_before_event_end(self):
+        booking = self.make_booking()
+        create_successful_held_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.DEPOSIT,
+            amount=Decimal("40.00"),
+        )
+        refresh_booking_after_payment(booking=booking, changed_by=self.client_user)
+        create_successful_held_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.BALANCE,
+            amount=Decimal("60.00"),
+        )
+
+        serializer = BookingActionSerializer(
+            data={"action": "complete"},
+            context={"request": SimpleNamespace(user=self.client_user), "booking": booking},
+        )
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("scheduled event has ended", str(serializer.errors))
+
+        booking.event_date = timezone.localdate() - timedelta(days=1)
+        booking.save(update_fields=["event_date", "updated_at"])
+        serializer = BookingActionSerializer(
+            data={"action": "complete"},
+            context={"request": SimpleNamespace(user=self.client_user), "booking": booking},
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
 
     def test_late_client_cancellation_compensates_talent_from_deposit(self):
         booking = self.make_booking(event_days_from_now=1)

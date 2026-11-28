@@ -330,12 +330,17 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
                 }}
               >
                 <View style={[styles.notificationRow, !notification.read_at ? styles.notificationUnread : undefined]}>
-                  <Text style={styles.notificationTitle}>{notification.title}</Text>
-                  <Text style={styles.notificationBody}>{notification.body}</Text>
-                  <Text style={styles.notificationMeta}>
-                    {formatTimeAgo(notification.created_at)}
-                    {notification.read_at ? " • Read" : " • Tap to mark read"}
-                  </Text>
+                  <View style={styles.notificationIcon}>
+                    <MaterialCommunityIcons name={notification.read_at ? "bell-outline" : "bell-ring-outline"} size={18} color={theme.semanticColors.primary} />
+                  </View>
+                  <View style={styles.notificationCopy}>
+                    <View style={styles.notificationTitleRow}>
+                      <Text style={styles.notificationTitle} numberOfLines={1}>{notification.title}</Text>
+                      {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
+                    </View>
+                    <Text style={styles.notificationBody}>{notification.body}</Text>
+                    <Text style={styles.notificationMeta}>{formatTimeAgo(notification.created_at)}</Text>
+                  </View>
                 </View>
               </Pressable>
             ))}
@@ -989,12 +994,37 @@ const styles = StyleSheet.create({
     paddingBottom: theme.spacing[6],
   },
   notificationRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.spacing[3],
     borderRadius: theme.radius.xl,
     padding: theme.spacing[5],
     backgroundColor: theme.semanticColors.surface,
     borderWidth: 1,
     borderColor: theme.semanticColors.borderSoft,
+  },
+  notificationIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  notificationCopy: {
+    flex: 1,
+    gap: theme.spacing[1],
+  },
+  notificationTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: theme.spacing[2],
+  },
+  notificationUnreadDot: {
+    width: 7,
+    height: 7,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.semanticColors.primary,
   },
   notificationUnread: {
     borderColor: theme.colors.gold[300],

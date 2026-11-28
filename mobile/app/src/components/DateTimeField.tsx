@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 import { theme } from "../theme/theme";
@@ -15,7 +16,6 @@ type DateTimeFieldProps = {
 export function DateTimeField({ label, value, onChange, mode, helperText }: DateTimeFieldProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerValue = useMemo(() => toDateValue(value, mode), [mode, value]);
-  const icon = mode === "date" ? "📅" : "🕐";
 
   return (
     <View style={styles.fieldWrap}>
@@ -34,26 +34,33 @@ export function DateTimeField({ label, value, onChange, mode, helperText }: Date
             onPress={() => setPickerOpen(true)}
             style={[styles.inputButton, value ? styles.inputButtonSelected : undefined]}
           >
-            <Text style={styles.inputIcon}>{icon}</Text>
+            <MaterialCommunityIcons
+              name={mode === "date" ? "calendar-outline" : "clock-outline"}
+              size={20}
+              color={value ? theme.semanticColors.primary : theme.semanticColors.textMuted}
+            />
             <Text style={value ? styles.inputValue : styles.inputPlaceholder}>
               {value || (mode === "date" ? "Pick a date" : "Pick a time")}
             </Text>
             {value ? <View style={styles.inputClearDot} /> : null}
           </Pressable>
           {pickerOpen ? (
-            <DateTimePicker
-              value={pickerValue}
-              mode={mode}
-              display={Platform.OS === "ios" ? "spinner" : "default"}
-              onValueChange={(event, selectedDate) => {
-                handleNativeValueChange(event, selectedDate, mode, onChange, setPickerOpen);
-              }}
-              onDismiss={() => {
-                if (Platform.OS !== "ios") {
-                  setPickerOpen(false);
-                }
-              }}
-            />
+            <>
+              <DateTimePicker
+                value={pickerValue}
+                mode={mode}
+                display={Platform.OS === "ios" ? "spinner" : "default"}
+                onValueChange={(event, selectedDate) => {
+                  handleNativeValueChange(event, selectedDate, mode, onChange, setPickerOpen);
+                }}
+                onDismiss={() => setPickerOpen(false)}
+              />
+              {Platform.OS === "ios" ? (
+                <Pressable onPress={() => setPickerOpen(false)} style={styles.doneButton}>
+                  <Text style={styles.doneButtonLabel}>Done</Text>
+                </Pressable>
+              ) : null}
+            </>
           ) : null}
         </>
       )}
@@ -84,10 +91,17 @@ const styles = StyleSheet.create({
   },
   inputButtonSelected: {
     borderColor: theme.semanticColors.primary,
-    backgroundColor: "#FFF7F2",
+    backgroundColor: theme.semanticColors.accentSoft,
   },
-  inputIcon: {
-    fontSize: 18,
+  doneButton: {
+    alignSelf: "flex-end",
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[2],
+  },
+  doneButtonLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.md,
+    color: theme.semanticColors.primary,
   },
   inputClearDot: {
     marginLeft: "auto" as unknown as number,

@@ -4,6 +4,29 @@ from apps.messaging.models import Conversation, ConversationParticipant, Message
 
 
 def get_or_create_conversation(*, initiated_by, participant, conversation_type, booking=None, gig=None):
+    if gig is not None:
+        conversation = (
+            Conversation.objects.filter(
+                gig=gig,
+                participants__user=initiated_by,
+            )
+            .filter(participants__user=participant)
+            .distinct()
+            .first()
+        )
+        if conversation:
+            changed = []
+            if booking is not None and conversation.booking_id != booking.id:
+                conversation.booking = booking
+                changed.append("booking")
+            if conversation.conversation_type != conversation_type:
+                conversation.conversation_type = conversation_type
+                changed.append("conversation_type")
+            if changed:
+                changed.append("updated_at")
+                conversation.save(update_fields=changed)
+            return conversation, False
+
     conversation = (
         Conversation.objects.filter(
             booking=booking,

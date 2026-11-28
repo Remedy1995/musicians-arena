@@ -163,7 +163,6 @@ export function MessagesScreen({
                   message={getConversationPreview(item, role, otherName)}
                   time={item.last_message_at ? item.last_message_at.slice(11, 16) : "Now"}
                   unread={item.last_message?.read_at ? 0 : item.last_message ? 1 : 0}
-                  badge={getConversationTypeLabel(item.conversation_type)}
                 />
               </Pressable>
             );
@@ -288,19 +287,6 @@ function getConversationPreview(conversation: ConversationItem, role: UserRole, 
   }
 
   return body;
-}
-
-function getConversationTypeLabel(conversationType: string) {
-  switch (conversationType) {
-    case "gig":
-      return "Opportunity";
-    case "booking":
-      return "Booking";
-    case "inquiry":
-      return "Direct";
-    default:
-      return conversationType;
-  }
 }
 
 const ConversationThread = memo(function ConversationThread({

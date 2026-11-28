@@ -172,3 +172,45 @@ class CapabilityDueDiligenceTests(TestCase):
             set(TalentSkill.objects.filter(talent_profile=self.user.talent_profile).values_list("category_id", flat=True)),
             {self.keyboardist.id, self.bassist.id},
         )
+
+
+class DeleteAccountTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username="deletable_user",
+            email="deletable@example.com",
+            phone="233200000102",
+            password="Password123",
+        )
+        self.token = get_valid_token_for_user(self.user)
+
+    def test_wrong_password_is_rejected_and_account_stays_active(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+        response = self.client.post("/api/v1/auth/me/delete/", {"password": "WrongPassword"}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_correct_password_deactivates_and_anonymizes_account(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+        response = self.client.post("/api/v1/auth/me/delete/", {"password": "Password123"}, format="json")
+
+        self.assertEqual(response.status_code, 204)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertEqual(self.user.email, None)
+        self.assertEqual(self.user.phone, None)
+        self.assertNotEqual(self.user.username, "deletable_user")
+        self.assertFalse(Token.objects.filter(user=self.user).exists())
+
+    def test_deleted_account_token_can_no_longer_authenticate(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        self.client.post("/api/v1/auth/me/delete/", {"password": "Password123"}, format="json")
+
+        response = self.client.get("/api/v1/auth/me/", HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+        self.assertEqual(response.status_code, 401)

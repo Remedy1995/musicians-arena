@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User, UserCapability
 from apps.gigs.models import Gig, GigInterest
+from apps.messaging.models import Conversation
 from apps.profiles.models import ClientProfile, TalentCategory, TalentProfile, UserProfile
 
 
@@ -117,3 +118,26 @@ class GigInvitationFlowTests(TestCase):
         self.assertEqual(response.status_code, 400)
         interest.refresh_from_db()
         self.assertEqual(interest.status, GigInterest.Status.INTERESTED)
+
+    @patch("apps.gigs.views.notify_gig_interest_converted_to_booking")
+    def test_conversion_reuses_the_existing_gig_conversation(self, notify_conversion):
+        self.client.force_authenticate(self.organizer)
+        invite_response = self.client.post(
+            f"/api/v1/gigs/{self.gig.id}/invitations/",
+            {"talent_id": str(self.talent.id)},
+            format="json",
+        )
+        conversation_id = invite_response.data["conversation"]["id"]
+        interest = GigInterest.objects.get(gig=self.gig, talent=self.talent)
+
+        response = self.client.post(
+            f"/api/v1/gigs/interests/{interest.id}/convert-to-booking/",
+            {"quoted_amount": "500.00", "deposit_amount": "200.00", "balance_amount": "300.00"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["conversation"]["id"], conversation_id)
+        self.assertEqual(Conversation.objects.filter(gig=self.gig).count(), 1)
+        self.assertIsNotNone(Conversation.objects.get(id=conversation_id).booking_id)
+        notify_conversion.assert_called_once()

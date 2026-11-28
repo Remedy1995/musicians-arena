@@ -914,11 +914,11 @@ def next_step_for_booking(booking: Booking, *, user):
     if booking.payment_policy_json.get("settlement_requires_manual_allocation"):
         return "Support must allocate the refund and compensation before funds can move."
     if booking.status == Booking.Status.AWAITING_DEPOSIT:
-        return "Organizer should pay the deposit. Funds will be held by the platform."
+        return "Organizer should pay the deposit. Paystack will hold the funds in the merchant balance."
     if booking.status == Booking.Status.CONFIRMED and not totals["is_fully_funded"]:
         return "Organizer should pay the remaining balance before the programme starts."
     if booking.status == Booking.Status.CONFIRMED and totals["is_fully_funded"]:
-        return "Funds are fully held. After the talent performs, organizer should confirm completion."
+        return "Funds are fully held in Paystack. After the event ends, organizer should confirm completion."
     if booking.status == Booking.Status.COMPLETED:
         return "Completion has been confirmed. Talent payout is pending provider transfer."
     if booking.status == Booking.Status.DISPUTED:
@@ -971,7 +971,12 @@ def build_payment_summary_payload(booking: Booking, *, user):
         "completion_confirmation_due_at": booking.completion_confirmation_due_at,
         "can_pay_deposit": user.id == booking.client_id and booking.status == Booking.Status.AWAITING_DEPOSIT,
         "can_pay_balance": user.id == booking.client_id and booking.status == Booking.Status.CONFIRMED and not totals["is_fully_funded"],
-        "can_confirm_completion": user.id == booking.client_id and booking.status == Booking.Status.CONFIRMED and totals["is_fully_funded"],
+        "can_confirm_completion": (
+            user.id == booking.client_id
+            and booking.status == Booking.Status.CONFIRMED
+            and totals["is_fully_funded"]
+            and timezone.now() >= event_end_at(booking)
+        ),
         "can_report_no_show": booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS},
         "payments": successful_collection_payments(booking).order_by("-created_at"),
         "payouts": payouts,

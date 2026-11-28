@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { DateTimeField } from "../components/DateTimeField";
@@ -13,12 +13,25 @@ import { PageHeader } from "../components/PageHeader";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { Screen } from "../components/Screen";
+import { SelectField } from "../components/SelectField";
 import { SectionHeader } from "../components/SectionHeader";
 import { SecondaryButton } from "../components/SecondaryButton";
 import { TextField } from "../components/TextField";
 import { ModalCloseButton } from "../components/ModalCloseButton";
 import { ModalSurface } from "../components/ModalSurface";
 import { theme } from "../theme/theme";
+
+const regionOptions = [
+  "Greater Accra",
+  "Ashanti",
+  "Central",
+  "Eastern",
+  "Northern",
+  "Western",
+  "Volta",
+  "Bono",
+  "Other region / state / province",
+].map((label) => ({ label, value: label }));
 
 type GigsScreenProps = {
   role: UserRole;
@@ -71,6 +84,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
     endTime: "",
     city: "",
     region: "",
+    customRegion: "",
     venueName: "",
     venueAddress: "",
     budgetMin: "",
@@ -163,7 +177,13 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
       await api.respondToGigInvitation(token, selectedGig.my_interest_id, status);
       await marketplace.refresh();
     } catch (caught) {
-      setInterestError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to update this invitation.");
+      const message = caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to update this invitation.";
+      if (message.toLowerCase().includes("already been accepted")) {
+        await marketplace.refresh();
+        setInterestError(null);
+      } else {
+        setInterestError(message);
+      }
     } finally {
       setInvitationResponding(false);
     }
@@ -310,7 +330,14 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
           >
             <TextField label="Title" value={form.title} onChangeText={(value) => setForm((current) => ({ ...current, title: value }))} />
             <TextField label="Description" value={form.description} onChangeText={(value) => setForm((current) => ({ ...current, description: value }))} multiline />
-            <TextField label="Requirements" value={form.requirements} onChangeText={(value) => setForm((current) => ({ ...current, requirements: value }))} multiline />
+            <TextField
+              label="What should the talent bring?"
+              value={form.requirements}
+              onChangeText={(value) => setForm((current) => ({ ...current, requirements: value }))}
+              placeholder="Example: bring your own keyboard and arrive 30 minutes early"
+              helperText="Share the practical details that help a talent decide if this is a good fit."
+              multiline
+            />
             <View style={styles.fieldGroupCard}>
               <Text style={styles.fieldGroupLabel}>Event timing</Text>
               <DateTimeField
@@ -338,9 +365,38 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             <View style={styles.fieldGroupCard}>
               <Text style={styles.fieldGroupLabel}>Venue details</Text>
               <TextField label="City / Town" value={form.city} onChangeText={(value) => setForm((current) => ({ ...current, city: value }))} />
-              <TextField label="Region / State / Province" value={form.region} onChangeText={(value) => setForm((current) => ({ ...current, region: value }))} />
+              <SelectField
+                label="Region / State / Province"
+                value={form.region}
+                placeholder="Choose a region, state, or province"
+                options={regionOptions}
+                onChange={(value) => setForm((current) => ({ ...current, region: value }))}
+                helperText="Choose Other if your location is outside the listed regions."
+              />
+              {form.region === "Other region / state / province" ? (
+                <TextField
+                  label="Your region / state / province"
+                  value={form.customRegion}
+                  onChangeText={(value) => setForm((current) => ({ ...current, customRegion: value }))}
+                  placeholder="Type your location"
+                />
+              ) : null}
               <TextField label="Venue name" value={form.venueName} onChangeText={(value) => setForm((current) => ({ ...current, venueName: value }))} />
-              <TextField label="Venue address" value={form.venueAddress} onChangeText={(value) => setForm((current) => ({ ...current, venueAddress: value }))} multiline />
+              <TextField
+                label="Venue address"
+                value={form.venueAddress}
+                onChangeText={(value) => setForm((current) => ({ ...current, venueAddress: value }))}
+                placeholder="Search or paste the full venue address"
+                helperText="Use Google Maps to confirm the address, then paste the result here."
+                multiline
+              />
+              <SecondaryButton
+                label="Find venue in Google Maps"
+                onPress={() => {
+                  const query = [form.venueName, form.city, form.region].filter(Boolean).join(", ");
+                  void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query || "venue")}`);
+                }}
+              />
             </View>
             <View style={styles.fieldGroupCard}>
               <Text style={styles.fieldGroupLabel}>Budget range (GHS)</Text>
@@ -401,7 +457,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       venue_name: form.venueName,
                       venue_address: form.venueAddress,
                       city: form.city,
-                      region: form.region,
+                      region: form.region === "Other region / state / province" ? form.customRegion : form.region,
                       budget_min: form.budgetMin || null,
                       budget_max: form.budgetMax || null,
                       currency_code: "GHS",
@@ -419,6 +475,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       endTime: "",
                       city: "",
                       region: "",
+                      customRegion: "",
                       venueName: "",
                       venueAddress: "",
                       budgetMin: "",
@@ -461,7 +518,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                         {gigDetail?.id === selectedGig.id && gigDetail.organizer_contact && (gigDetail.organizer_contact.phone || gigDetail.organizer_contact.email) ? (
                           <View style={styles.talentGigContactCard}>
                             <Text style={styles.talentGigSectionTitle}>Organizer contact</Text>
-                            {gigDetail.organizer_contact.phone ? <Text style={styles.talentGigFactValue}>{gigDetail.organizer_contact.phone}</Text> : null}
+                            {gigDetail.organizer_contact.phone ? <Text style={styles.talentGigFactValue}>{formatPhone(gigDetail.organizer_contact.phone)}</Text> : null}
                             {gigDetail.organizer_contact.email ? <Text style={styles.talentGigFactValue}>{gigDetail.organizer_contact.email}</Text> : null}
                           </View>
                         ) : null}
@@ -522,7 +579,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       {selectedGig.my_interest_status === "invited"
                         ? "The organizer invited you to this opportunity. Accept it to continue toward booking, or decline if you are unavailable."
                         : selectedGig.my_interest_status === "invite_accepted"
-                          ? "You accepted this invitation. Keep the conversation open while the organizer prepares the booking."
+                          ? "Invitation accepted. The organizer can now prepare the booking. Keep the conversation open for the next step."
                         : selectedGig.my_interest_status === "shortlisted"
                           ? "You are in the organizer's preferred pool for this gig."
                           : selectedGig.my_interest_status === "declined"
@@ -1075,6 +1132,13 @@ function buildConvertForm(quotedAmount: string) {
     balanceAmount: "",
     notes: "",
   });
+}
+
+function formatPhone(phone: string) {
+  const normalized = phone.replace(/[^\d+]/g, "");
+  if (normalized.startsWith("233") && !normalized.startsWith("+")) return `+${normalized}`;
+  if (normalized.startsWith("0") && normalized.length === 10) return `+233 ${normalized.slice(1)}`;
+  return phone;
 }
 
 const styles = StyleSheet.create({

@@ -218,6 +218,20 @@ def notify_refund_event(*, refund, event):
     )
 
 
+def notify_review_received(*, review):
+    dispatch_notification(
+        user_id=review.reviewee_id,
+        notification_type=NotificationType.REVIEW_RECEIVED,
+        title="New review received",
+        body=f"{review.reviewer.username} left you a {review.rating}-star review for '{review.booking.title}'.",
+        payload={
+            "booking_id": str(review.booking_id),
+            "review_id": str(review.id),
+            "rating": review.rating,
+        },
+    )
+
+
 def notify_new_message(*, message):
     participant_ids = list(message.conversation.participants.exclude(user_id=message.sender_id).values_list("user_id", flat=True))
     for user_id in participant_ids:

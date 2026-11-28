@@ -6,6 +6,7 @@ import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { Capability, TalentCategory, UserSummary } from "../services/api/types";
 import { CapabilitySetupModal, CapabilitySetupPayload } from "../components/CapabilitySetupModal";
+import { PrimaryButton } from "../components/PrimaryButton";
 import { Screen } from "../components/Screen";
 import { theme } from "../theme/theme";
 
@@ -20,6 +21,8 @@ export function WorkspaceSetupPanel({ token, capabilities, categories = [], onCa
   const [loadingCapability, setLoadingCapability] = useState<Capability | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [setupCapability, setSetupCapability] = useState<Capability | null>(null);
+  const [capabilityMenuOpen, setCapabilityMenuOpen] = useState(false);
+  const [selectedCapability, setSelectedCapability] = useState<Capability>("talent");
 
   async function createProfile(capability: Capability, payload: CapabilitySetupPayload) {
     setLoadingCapability(capability);
@@ -47,22 +50,54 @@ export function WorkspaceSetupPanel({ token, capabilities, categories = [], onCa
       <Text style={styles.setupBody}>
         Profiles are added to this account. You can create one now and add the other later without signing up again.
       </Text>
-      <View style={styles.optionList}>
-        <WorkspaceOption
-          capability="talent"
-          title="Talent profile"
-          description="Show your work, discover opportunities, and respond to bookings."
-          exists={capabilities.includes("talent")}
-          loading={loadingCapability === "talent"}
-          onPress={() => setSetupCapability("talent")}
-        />
-        <WorkspaceOption
-          capability="organizer"
-          title="Organizer profile"
-          description="Post opportunity gigs, find talent, and manage event bookings."
-          exists={capabilities.includes("organizer")}
-          loading={loadingCapability === "organizer"}
-          onPress={() => setSetupCapability("organizer")}
+      <View style={styles.selectorGroup}>
+        <Text style={styles.selectorLabel}>Profile to create</Text>
+        <Pressable
+          onPress={() => setCapabilityMenuOpen((current) => !current)}
+          style={styles.selectorTrigger}
+          accessibilityRole="button"
+          accessibilityLabel="Choose a profile to create"
+        >
+          <View style={[styles.optionIcon, selectedCapability === "talent" ? styles.optionIconTalent : styles.optionIconOrganizer]}>
+            <MaterialCommunityIcons
+              name={selectedCapability === "talent" ? "music-note-outline" : "briefcase-outline"}
+              size={21}
+              color={selectedCapability === "talent" ? theme.semanticColors.textOnDark : theme.colors.ink[950]}
+            />
+          </View>
+          <View style={styles.optionCopy}>
+            <Text style={styles.optionTitle}>{selectedCapability === "talent" ? "Talent profile" : "Organizer profile"}</Text>
+            <Text style={styles.optionDescription}>
+              {selectedCapability === "talent" ? "Show your work and respond to opportunities." : "Post opportunities and manage event bookings."}
+            </Text>
+          </View>
+          <MaterialCommunityIcons name={capabilityMenuOpen ? "chevron-up" : "chevron-down"} size={20} color={theme.semanticColors.textSecondary} />
+        </Pressable>
+        {capabilityMenuOpen ? (
+          <View style={styles.selectorMenu}>
+            {(["talent", "organizer"] as Capability[]).map((capability) => {
+              const exists = capabilities.includes(capability);
+              return (
+                <Pressable
+                  key={capability}
+                  disabled={exists}
+                  onPress={() => {
+                    setSelectedCapability(capability);
+                    setCapabilityMenuOpen(false);
+                  }}
+                  style={styles.selectorMenuItem}
+                >
+                  <Text style={styles.selectorMenuTitle}>{capability === "talent" ? "Talent profile" : "Organizer profile"}</Text>
+                  <Text style={styles.selectorMenuState}>{exists ? "Already created" : "Available to create"}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        <PrimaryButton
+          label={capabilities.includes(selectedCapability) ? "Profile already created" : `Create ${selectedCapability} profile`}
+          disabled={capabilities.includes(selectedCapability) || Boolean(loadingCapability)}
+          onPress={() => setSetupCapability(selectedCapability)}
         />
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -207,6 +242,48 @@ const styles = StyleSheet.create({
   },
   optionList: {
     gap: theme.spacing[3],
+  },
+  selectorGroup: {
+    gap: theme.spacing[2],
+  },
+  selectorLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textSecondary,
+  },
+  selectorTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    padding: theme.spacing[3],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.colors.stone[50],
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+  },
+  selectorMenu: {
+    gap: theme.spacing[1],
+    padding: theme.spacing[2],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+  },
+  selectorMenuItem: {
+    gap: theme.spacing[1],
+    padding: theme.spacing[3],
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.semanticColors.surface,
+  },
+  selectorMenuTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textPrimary,
+  },
+  selectorMenuState: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.textMuted,
   },
   option: {
     flexDirection: "row",

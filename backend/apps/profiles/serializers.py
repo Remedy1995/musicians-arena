@@ -37,7 +37,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "country",
             "timezone",
         ]
-        read_only_fields = ["id"]
+        read_only_fields = ["id", "average_rating", "review_count"]
 
     @extend_schema_field(OpenApiTypes.URI)
     def get_profile_image_url(self, obj):
@@ -51,8 +51,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
 class ClientProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = ClientProfile
-        fields = ["id", "organization_name", "location", "description", "client_type"]
-        read_only_fields = ["id"]
+        fields = ["id", "organization_name", "location", "description", "client_type", "average_rating", "review_count"]
+        read_only_fields = ["id", "average_rating", "review_count"]
 
 
 class ContactDetailsSerializer(serializers.Serializer):

@@ -77,7 +77,7 @@ class TalentProfileListView(generics.ListAPIView):
         return (
             TalentProfile.objects.select_related("user", "user__profile", "primary_category")
             .prefetch_related("skills__category", "event_types__event_type")
-            .filter(user__capability_assignments__capability="talent")
+            .filter(user__is_active=True, user__capability_assignments__capability="talent")
             .distinct()
             .order_by("-is_featured", "-average_rating", "-created_at")
         )
@@ -88,7 +88,7 @@ class TalentProfileDetailView(generics.RetrieveAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        return TalentProfile.objects.select_related("user", "user__profile", "primary_category").prefetch_related(
+        return TalentProfile.objects.select_related("user", "user__profile", "primary_category").filter(user__is_active=True).prefetch_related(
             "skills__category",
             "event_types__event_type",
             "media",

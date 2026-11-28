@@ -15,6 +15,7 @@ import {
   PushDevice,
   PayoutItem,
   PayoutRecipient,
+  ReviewItem,
   TalentCategory,
   TalentMediaItem,
   TalentProfileMe,
@@ -205,7 +206,7 @@ export const api = {
       deposit_amount?: string;
       balance_amount?: string;
     },
-  ) => apiRequest(`/bookings/${bookingId}/action/`, { method: "POST", token, body: payload }),
+  ) => apiRequest<BookingItem>(`/bookings/${bookingId}/action/`, { method: "POST", token, body: payload }),
   bookingCounteroffer: (token: string, bookingId: string, payload: { amount: string; notes?: string }) =>
     apiRequest(`/bookings/${bookingId}/counteroffer/`, { method: "POST", token, body: payload }),
   bookingDisputes: (token: string, bookingId: string) => apiRequest<DisputeItem[]>(`/bookings/${bookingId}/disputes/`, { token }),
@@ -216,4 +217,10 @@ export const api = {
   ) => apiRequest<DisputeItem>(`/bookings/${bookingId}/disputes/`, { method: "POST", token, body: payload }),
   sendMessage: (token: string, conversationId: string, payload: { message_type: "text"; body: string }) =>
     apiRequest(`/messaging/conversations/${conversationId}/messages/`, { method: "POST", token, body: payload }),
+  bookingReviews: (token: string, bookingId: string) =>
+    apiRequest<ReviewItem[]>(`/bookings/${bookingId}/reviews/`, { token }),
+  createBookingReview: (token: string, bookingId: string, payload: { rating: number; comment?: string }) =>
+    apiRequest<ReviewItem>(`/bookings/${bookingId}/reviews/`, { method: "POST", token, body: payload }),
+  deleteAccount: (token: string, password: string) =>
+    apiRequest<void>("/auth/me/delete/", { method: "POST", token, body: { password } }),
 };
