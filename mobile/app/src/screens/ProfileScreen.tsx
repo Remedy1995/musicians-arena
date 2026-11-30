@@ -24,6 +24,7 @@ type ProfileScreenProps = {
   currentUser: UserSummary;
   token: string;
   onWorkspacePress?: () => void;
+  onOpenWallet?: () => void;
   onExit: () => void;
   onSignOut: () => void;
   onNavigateTab: (tab: "discover" | "gigs" | "messages" | "bookings" | "profile") => void;
@@ -34,12 +35,15 @@ type ProfileScreenProps = {
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
 
-export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, marketplace }: ProfileScreenProps) {
+type ProfileCategory = "account" | "location" | "professional" | "payouts";
+
+export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onSignOut, marketplace }: ProfileScreenProps) {
   const { width } = useWindowDimensions();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<"basic" | "portfolio">("basic");
+  const [profileCategory, setProfileCategory] = useState<ProfileCategory>("account");
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [portfolioError, setPortfolioError] = useState<string | null>(null);
   const [savingPortfolio, setSavingPortfolio] = useState(false);
@@ -138,6 +142,10 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
       setSelectedSkillCategoryIds(Array.from(categoryIds));
     }
   }, [marketplace.me, marketplace.talentProfile, role]);
+
+  useEffect(() => {
+    setProfileCategory("account");
+  }, [role]);
 
   useEffect(() => {
     if (marketplace.me?.profile?.profile_image_url) {
@@ -259,6 +267,19 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
         </View>
       </View>
 
+      {onOpenWallet ? (
+        <Pressable onPress={onOpenWallet} style={styles.walletLink}>
+          <View style={styles.walletLinkIcon}>
+            <MaterialCommunityIcons name="wallet-outline" size={20} color={theme.semanticColors.primary} />
+          </View>
+          <View style={styles.walletLinkCopy}>
+            <Text style={styles.walletLinkTitle}>Wallet & payouts</Text>
+            <Text style={styles.walletLinkBody}>Track received funds, pending settlement, and payout activity.</Text>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={21} color={theme.semanticColors.textMuted} />
+        </Pressable>
+      ) : null}
+
       {role === "talent" ? (
         <View style={styles.segmentedControl}>
           <Pressable
@@ -280,21 +301,48 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
         </View>
       ) : null}
 
+      {activeSection === "basic" ? (
+        <View style={styles.profileCategoryList}>
+          {(role === "talent"
+            ? [
+                ["account", "Account information", "Name, bio, and public identity", "account-outline"],
+                ["location", "Location", "City and region", "map-marker-outline"],
+                ["professional", "Professional details", "Stage name, experience, rates, and categories", "music-note-outline"],
+                ["payouts", "Payout details", "Where approved earnings are sent", "bank-outline"],
+              ]
+            : [
+                ["account", "Organization information", "Name and public description", "office-building-outline"],
+                ["location", "Location", "Organization and contact location", "map-marker-outline"],
+              ]
+          ).map(([key, title, body, icon]) => (
+            <Pressable
+              key={key}
+              onPress={() => setProfileCategory(key as ProfileCategory)}
+              style={[styles.profileCategoryRow, profileCategory === key ? styles.profileCategoryRowActive : undefined]}
+            >
+              <View style={styles.profileCategoryIcon}>
+                <MaterialCommunityIcons name={icon as keyof typeof MaterialCommunityIcons.glyphMap} size={19} color={theme.semanticColors.primary} />
+              </View>
+              <View style={styles.profileCategoryCopy}>
+                <Text style={styles.profileCategoryTitle}>{title}</Text>
+                <Text style={styles.profileCategoryBody}>{body}</Text>
+              </View>
+              <MaterialCommunityIcons name="chevron-right" size={20} color={theme.semanticColors.textMuted} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
       <ScrollView contentContainerStyle={styles.form}>
         {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
         {role !== "talent" || activeSection === "basic" ? (
           <>
-            {role === "client" ? (
+            {role === "client" && profileCategory === "account" ? (
               <>
                 <TextField
                   label="Organization name"
                   value={form.organizationName}
                   onChangeText={(value) => setForm((current) => ({ ...current, organizationName: value }))}
-                />
-                <TextField
-                  label="Organization location"
-                  value={form.organizationLocation}
-                  onChangeText={(value) => setForm((current) => ({ ...current, organizationLocation: value }))}
                 />
                 <TextField
                   label="Organization description"
@@ -304,11 +352,26 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
                 />
               </>
             ) : null}
-            <TextField label={role === "client" ? "Contact display name" : "Display name"} value={form.displayName} onChangeText={(value) => setForm((current) => ({ ...current, displayName: value }))} />
-            <TextField label="Bio" value={form.bio} onChangeText={(value) => setForm((current) => ({ ...current, bio: value }))} multiline />
-            <TextField label="City / Town" value={form.city} onChangeText={(value) => setForm((current) => ({ ...current, city: value }))} />
-            <TextField label="Region / State / Province" value={form.region} onChangeText={(value) => setForm((current) => ({ ...current, region: value }))} />
-            {role === "talent" ? (
+            {profileCategory === "account" ? (
+              <>
+                <TextField label={role === "client" ? "Contact display name" : "Display name"} value={form.displayName} onChangeText={(value) => setForm((current) => ({ ...current, displayName: value }))} />
+                <TextField label="Bio" value={form.bio} onChangeText={(value) => setForm((current) => ({ ...current, bio: value }))} multiline />
+              </>
+            ) : null}
+            {profileCategory === "location" ? (
+              <>
+                {role === "client" ? (
+                  <TextField
+                    label="Organization location"
+                    value={form.organizationLocation}
+                    onChangeText={(value) => setForm((current) => ({ ...current, organizationLocation: value }))}
+                  />
+                ) : null}
+                <TextField label="City / Town" value={form.city} onChangeText={(value) => setForm((current) => ({ ...current, city: value }))} />
+                <TextField label="Region / State / Province" value={form.region} onChangeText={(value) => setForm((current) => ({ ...current, region: value }))} />
+              </>
+            ) : null}
+            {role === "talent" && profileCategory === "professional" ? (
               <>
                 <TextField label="Stage name" value={form.stageName} onChangeText={(value) => setForm((current) => ({ ...current, stageName: value }))} />
                 <TextField
@@ -329,52 +392,9 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
                   onChangeText={(value) => setForm((current) => ({ ...current, fixedPriceMax: value }))}
                   keyboardType="phone-pad"
                 />
-                <View style={styles.payoutSection}>
-                  <SectionHeader title="Payout details" action={payoutRecipient ? "Connected" : "Not set"} />
-                  <Text style={styles.categoryIntro}>
-                    Add the mobile-money or bank account where approved earnings should be sent. Only masked details are shown after saving.
-                  </Text>
-                  <View style={styles.selectorRow}>
-                    {(["mobile_money", "ghipss"] as const).map((recipientType) => (
-                      <Pressable
-                        key={recipientType}
-                        onPress={() => setPayoutForm((current) => ({ ...current, recipientType }))}
-                        style={[styles.selectorChip, payoutForm.recipientType === recipientType ? styles.selectorChipActive : undefined]}
-                      >
-                        <Text style={[styles.selectorChipLabel, payoutForm.recipientType === recipientType ? styles.selectorChipLabelActive : undefined]}>
-                          {recipientType === "mobile_money" ? "Mobile money" : "Bank account"}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <TextField
-                    label="Account name"
-                    value={payoutForm.displayName}
-                    onChangeText={(value) => setPayoutForm((current) => ({ ...current, displayName: value }))}
-                  />
-                  <TextField
-                    label={payoutForm.recipientType === "mobile_money" ? "Mobile-money number" : "Bank account number"}
-                    value={payoutForm.accountNumber}
-                    onChangeText={(value) => setPayoutForm((current) => ({ ...current, accountNumber: value }))}
-                    keyboardType="phone-pad"
-                  />
-                  <TextField
-                    label="Paystack provider code"
-                    value={payoutForm.bankCode}
-                    onChangeText={(value) => setPayoutForm((current) => ({ ...current, bankCode: value }))}
-                  />
-                  <SecondaryButton
-                    label={savingPayoutRecipient ? "Saving payout details..." : payoutRecipient ? "Update payout details" : "Save payout details"}
-                    onPress={() => {
-                      void handleSavePayoutRecipient();
-                    }}
-                  />
-                </View>
                 <View style={styles.categorySection}>
                   <SectionHeader title="Talent categories" action={`${selectedSkillCategoryIds.length} selected`} />
-                  <Text style={styles.categoryIntro}>
-                    These categories determine which category-restricted gigs you’re eligible to show interest in.
-                  </Text>
+                  <Text style={styles.categoryIntro}>These categories determine which gigs you’re eligible to see and respond to.</Text>
                   <View style={styles.categoryChips}>
                     {marketplace.categories.map((category) => {
                       const selected = selectedSkillCategoryIds.includes(category.id);
@@ -383,22 +403,46 @@ export function ProfileScreen({ role, token, onWorkspacePress, onSignOut, market
                           key={category.id}
                           onPress={() => {
                             setSelectedSkillCategoryIds((current) =>
-                              current.includes(category.id)
-                                ? current.filter((item) => item !== category.id)
-                                : [...current, category.id],
+                              current.includes(category.id) ? current.filter((item) => item !== category.id) : [...current, category.id],
                             );
                           }}
                           style={[styles.categoryChip, selected ? styles.categoryChipActive : undefined]}
                         >
-                          <Text style={[styles.categoryChipLabel, selected ? styles.categoryChipLabelActive : undefined]}>
-                            {category.name}
-                          </Text>
+                          <Text style={[styles.categoryChipLabel, selected ? styles.categoryChipLabelActive : undefined]}>{category.name}</Text>
                         </Pressable>
                       );
                     })}
                   </View>
                 </View>
               </>
+            ) : null}
+            {role === "talent" && profileCategory === "payouts" ? (
+              <View style={styles.payoutSection}>
+                <SectionHeader title="Payout details" action={payoutRecipient ? "Connected" : "Not set"} />
+                <Text style={styles.categoryIntro}>Add the mobile-money or bank account where approved earnings should be sent. Only masked details are shown after saving.</Text>
+                <View style={styles.selectorRow}>
+                  {(["mobile_money", "ghipss"] as const).map((recipientType) => (
+                    <Pressable
+                      key={recipientType}
+                      onPress={() => setPayoutForm((current) => ({ ...current, recipientType }))}
+                      style={[styles.selectorChip, payoutForm.recipientType === recipientType ? styles.selectorChipActive : undefined]}
+                    >
+                      <Text style={[styles.selectorChipLabel, payoutForm.recipientType === recipientType ? styles.selectorChipLabelActive : undefined]}>
+                        {recipientType === "mobile_money" ? "Mobile money" : "Bank account"}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <TextField label="Account name" value={payoutForm.displayName} onChangeText={(value) => setPayoutForm((current) => ({ ...current, displayName: value }))} />
+                <TextField
+                  label={payoutForm.recipientType === "mobile_money" ? "Mobile-money number" : "Bank account number"}
+                  value={payoutForm.accountNumber}
+                  onChangeText={(value) => setPayoutForm((current) => ({ ...current, accountNumber: value }))}
+                  keyboardType="phone-pad"
+                />
+                <TextField label="Paystack provider code" value={payoutForm.bankCode} onChangeText={(value) => setPayoutForm((current) => ({ ...current, bankCode: value }))} />
+                <SecondaryButton label={savingPayoutRecipient ? "Saving payout details..." : payoutRecipient ? "Update payout details" : "Save payout details"} onPress={() => void handleSavePayoutRecipient()} />
+              </View>
             ) : null}
           </>
         ) : null}
@@ -1287,6 +1331,75 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing[4],
     borderTopWidth: 1,
     borderTopColor: theme.semanticColors.borderSoft,
+  },
+  walletLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    padding: theme.spacing[3],
+    marginTop: theme.spacing[2],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+  },
+  walletLinkIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  walletLinkCopy: { flex: 1, gap: 2 },
+  walletLinkTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textPrimary,
+  },
+  walletLinkBody: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.xs,
+    color: theme.semanticColors.textMuted,
+  },
+  profileCategoryList: {
+    gap: theme.spacing[2],
+    marginTop: theme.spacing[2],
+  },
+  profileCategoryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    padding: theme.spacing[3],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+  },
+  profileCategoryRowActive: {
+    borderColor: theme.semanticColors.primary,
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  profileCategoryIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.stone[50],
+  },
+  profileCategoryCopy: { flex: 1, gap: 2 },
+  profileCategoryTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textPrimary,
+  },
+  profileCategoryBody: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.xs,
+    color: theme.semanticColors.textMuted,
   },
   accountActionsLabel: {
     fontFamily: theme.typography.fontFamily.bodySemibold,

@@ -23,6 +23,8 @@ import {
   TalentDetailItem,
   Capability,
   UserSummary,
+  PageResponse,
+  WalletSummary,
 } from "./types";
 
 type CreateGigPayload = {
@@ -66,6 +68,7 @@ export const api = {
       organization_location?: string;
       organization_description?: string;
       skill_category_ids?: string[];
+      years_of_experience?: number;
     },
   ) => apiRequest<UserSummary>("/auth/capabilities/", { method: "POST", token, body: { capability, ...payload } }),
 
@@ -99,12 +102,17 @@ export const api = {
 
   talentCategories: () => apiRequest<TalentCategory[]>("/profiles/categories/"),
   eventTypes: () => apiRequest<EventType[]>("/profiles/event-types/"),
-  talents: (search = "", skillCategory = "") => {
+  talentsPage: (search = "", skillCategory = "", page = 1) => {
     const params = new URLSearchParams();
     if (search.trim()) params.set("search", search.trim());
     if (skillCategory) params.set("skill_category", skillCategory);
+    params.set("page", String(page));
     const query = params.toString();
-    return apiRequest<TalentListItem[]>(`/profiles/talents/${query ? `?${query}` : ""}`);
+    return apiRequest<PageResponse<TalentListItem>>(`/profiles/talents/?${query}`);
+  },
+  talents: async (search = "", skillCategory = "") => {
+    const response = await api.talentsPage(search, skillCategory);
+    return response.results;
   },
   talentDetail: (talentId: string) => apiRequest<TalentDetailItem>(`/profiles/talents/${talentId}/`),
   talentMedia: (token: string) => apiRequest<TalentMediaItem[]>("/profiles/talent/me/media/", { token }),
@@ -124,12 +132,17 @@ export const api = {
     apiRequest<TalentMediaItem>(`/profiles/talent/me/media/${mediaId}/`, { method: "PATCH", token, body: payload, isMultipart: true }),
   deleteTalentMedia: (token: string, mediaId: string) =>
     apiRequest<void>(`/profiles/talent/me/media/${mediaId}/`, { method: "DELETE", token }),
-  gigs: (token: string) => apiRequest<GigListItem[]>("/gigs/", { token }),
+  gigsPage: (token: string, page = 1) => apiRequest<PageResponse<GigListItem>>(`/gigs/?page=${page}`, { token }),
+  gigs: async (token: string) => {
+    const response = await api.gigsPage(token);
+    return response.results;
+  },
   gigDetail: (token: string, gigId: string) => apiRequest<GigDetailItem>(`/gigs/${gigId}/`, { token }),
   bookings: (token: string) => apiRequest<BookingItem[]>("/bookings/", { token }),
   bookingPaymentSummary: (token: string, bookingId: string) =>
     apiRequest<BookingPaymentSummary>(`/payments/bookings/${bookingId}/summary/`, { token }),
   payouts: (token: string) => apiRequest<PayoutItem[]>("/payments/payouts/", { token }),
+  wallet: (token: string) => apiRequest<WalletSummary>("/payments/wallet/", { token }),
   payoutRecipient: (token: string) => apiRequest<PayoutRecipient | null>("/payments/payout-recipient/", { token }),
   savePayoutRecipient: (
     token: string,

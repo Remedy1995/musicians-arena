@@ -161,6 +161,7 @@ class CapabilityDueDiligenceTests(TestCase):
                 "capability": "talent",
                 "display_name": "Ama Keys",
                 "skill_category_ids": [str(self.keyboardist.id), str(self.bassist.id)],
+                "years_of_experience": 6,
             },
             format="json",
         )
@@ -172,6 +173,7 @@ class CapabilityDueDiligenceTests(TestCase):
             set(TalentSkill.objects.filter(talent_profile=self.user.talent_profile).values_list("category_id", flat=True)),
             {self.keyboardist.id, self.bassist.id},
         )
+        self.assertEqual(self.user.talent_profile.years_of_experience, 6)
 
 
 class DeleteAccountTests(TestCase):

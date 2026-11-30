@@ -198,7 +198,12 @@ export function BookingsScreen({
         onWorkspacePress={onWorkspacePress}
       />
 
-      <View style={styles.section}>
+      {role === "talent" && talentRequestBookings.length === 0 && talentActiveBookings.length === 0 ? (
+        <View style={styles.section}>
+          <SectionHeader title="Bookings" action="0 active" />
+          <Text style={styles.helperText}>No new booking requests. Accepted, confirmed, and completed bookings will appear here.</Text>
+        </View>
+      ) : <View style={styles.section}>
         {role === "client" ? (
           <CompactStatusMenu
             options={clientTabOptions}
@@ -234,16 +239,11 @@ export function BookingsScreen({
             <Text style={styles.helperText}>No bookings in this status right now.</Text>
           ) : null}
         </View>
-      </View>
+      </View>}
 
-      {role === "talent" ? (
+      {role === "talent" && !(talentRequestBookings.length === 0 && talentActiveBookings.length === 0) ? (
         <View style={styles.section}>
           <SectionHeader title="Current bookings" action={`${talentActiveBookings.length} active`} />
-          {talentActiveBookings.length === 0 ? (
-            <Text style={styles.sectionLead}>
-              Once a request is accepted, it moves here so you can track deposits, confirmation, and delivery.
-            </Text>
-          ) : null}
           <View style={styles.list}>
             {talentActiveBookings.map((item) => (
               <Pressable
@@ -264,7 +264,9 @@ export function BookingsScreen({
                 />
               </Pressable>
             ))}
-            {talentActiveBookings.length === 0 ? <Text style={styles.helperText}>Accepted, confirmed, and completed bookings will appear here.</Text> : null}
+            {talentActiveBookings.length === 0 && talentRequestBookings.length > 0 ? (
+              <Text style={styles.helperText}>Accepted bookings will appear here after a request is approved.</Text>
+            ) : null}
           </View>
         </View>
       ) : null}

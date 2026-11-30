@@ -8,6 +8,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 
 from apps.accounts.models import User
 from apps.common.throttling import ScopedWriteThrottleMixin
+from apps.common.pagination import OptionalMarketplacePagination
 from apps.profiles.filters import TalentProfileFilter
 from apps.profiles.models import EventType, TalentCategory, TalentMedia, TalentProfile, UserProfile
 from apps.profiles.serializers import (
@@ -72,6 +73,7 @@ class TalentProfileListView(generics.ListAPIView):
     ]
     ordering_fields = ["average_rating", "review_count", "booking_count", "created_at"]
     filterset_class = TalentProfileFilter
+    pagination_class = OptionalMarketplacePagination
 
     def get_queryset(self):
         return (

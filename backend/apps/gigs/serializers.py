@@ -80,6 +80,8 @@ class GigListSerializer(serializers.ModelSerializer):
     interests_count = serializers.IntegerField(read_only=True)
     my_interest_status = serializers.SerializerMethodField()
     my_interest_id = serializers.SerializerMethodField()
+    is_available = serializers.SerializerMethodField()
+    availability_label = serializers.SerializerMethodField()
 
     class Meta:
         model = Gig
@@ -106,6 +108,8 @@ class GigListSerializer(serializers.ModelSerializer):
             "interests_count",
             "my_interest_status",
             "my_interest_id",
+            "is_available",
+            "availability_label",
             "created_at",
         ]
         read_only_fields = fields
@@ -125,6 +129,27 @@ class GigListSerializer(serializers.ModelSerializer):
             return None
         interest = obj.interests.filter(talent=request.user).only("id").first()
         return str(interest.id) if interest else None
+
+    @extend_schema_field(OpenApiTypes.BOOL)
+    def get_is_available(self, obj):
+        if obj.status != Gig.Status.OPEN:
+            return False
+        return not self._has_active_booking(obj)
+
+    @extend_schema_field(OpenApiTypes.STR)
+    def get_availability_label(self, obj):
+        if self.get_is_available(obj):
+            return "Open"
+        if self._has_active_booking(obj):
+            return "Booking in progress"
+        return obj.get_status_display()
+
+    @staticmethod
+    def _has_active_booking(obj):
+        annotated = getattr(obj, "has_active_booking", None)
+        if annotated is not None:
+            return annotated
+        return obj.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists()
 
 
 class GigDetailSerializer(GigListSerializer):

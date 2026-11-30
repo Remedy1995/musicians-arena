@@ -14,6 +14,7 @@ import { DiscoveryScreen } from "../screens/DiscoveryScreen";
 import { GigsScreen } from "../screens/GigsScreen";
 import { MessagesScreen } from "../screens/MessagesScreen";
 import { ProfileScreen } from "../screens/ProfileScreen";
+import { WalletScreen } from "../screens/WalletScreen";
 
 export type TabKey = "discover" | "gigs" | "messages" | "bookings" | "profile";
 
@@ -37,6 +38,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [creatingCapability, setCreatingCapability] = useState<"talent" | "organizer" | null>(null);
   const [capabilitySetup, setCapabilitySetup] = useState<"talent" | "organizer" | null>(null);
+  const [walletOpen, setWalletOpen] = useState(false);
   const marketplace = useMarketplaceData(token);
   const bookingAttentionCount = marketplace.bookings.filter((booking) =>
     role === "talent" ? ["pending", "countered"].includes(booking.status) : role === "client" ? ["awaiting_deposit"].includes(booking.status) : false,
@@ -50,6 +52,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
 
   useEffect(() => {
     setActiveTab("discover");
+    setWalletOpen(false);
   }, [role]);
 
   function handleCapabilityAdded(user: UserSummary) {
@@ -86,6 +89,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
       setWorkspaceError(null);
       setWorkspaceSwitcherOpen(true);
     },
+    onOpenWallet: () => setWalletOpen(true),
     focusedConversationId,
     setFocusedConversationId,
     focusedBookingId,
@@ -102,7 +106,8 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
 
   return (
     <View style={styles.container}>
-      {!role ? (
+      {walletOpen && role ? <WalletScreen role={role} token={token} onBack={() => setWalletOpen(false)} /> : null}
+      {!walletOpen && !role ? (
         activeTab === "profile" ? (
           <ProfileScreen {...sharedProps} />
         ) : (
@@ -121,12 +126,12 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
           />
         )
       ) : null}
-      {role && activeTab === "discover" ? <DiscoveryScreen {...roleProps} /> : null}
-      {role && activeTab === "gigs" ? <GigsScreen {...roleProps} /> : null}
-      {role && activeTab === "messages" ? <MessagesScreen {...roleProps} /> : null}
-      {role && activeTab === "bookings" ? <BookingsScreen {...roleProps} /> : null}
-      {role && activeTab === "profile" ? <ProfileScreen {...sharedProps} /> : null}
-      <BottomTabBar
+      {!walletOpen && role && activeTab === "discover" ? <DiscoveryScreen {...roleProps} /> : null}
+      {!walletOpen && role && activeTab === "gigs" ? <GigsScreen {...roleProps} /> : null}
+      {!walletOpen && role && activeTab === "messages" ? <MessagesScreen {...roleProps} /> : null}
+      {!walletOpen && role && activeTab === "bookings" ? <BookingsScreen {...roleProps} /> : null}
+      {!walletOpen && role && activeTab === "profile" ? <ProfileScreen {...sharedProps} /> : null}
+      {!walletOpen ? <BottomTabBar
         role={role}
         activeTab={activeTab}
         onTabPress={setActiveTab}
@@ -134,7 +139,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
           messages: messageUnreadCount,
           bookings: bookingAttentionCount,
         }}
-      />
+      /> : null}
       <WorkspaceSwitcherModal
         visible={workspaceSwitcherOpen}
         role={role}

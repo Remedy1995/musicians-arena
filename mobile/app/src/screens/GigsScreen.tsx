@@ -101,7 +101,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
     () => marketplace.gigs.find((item) => item.id === selectedGigId) ?? null,
     [marketplace.gigs, selectedGigId],
   );
-  const talentResponseLocked = role === "talent" && Boolean(selectedGig?.my_interest_status);
+  const talentResponseLocked = role === "talent" && Boolean(selectedGig?.my_interest_status || selectedGig?.is_available === false);
   const renderedGigs = useMemo(() => {
     const scoped = marketplace.gigs.filter((gig) => (role === "client" ? gig.organizer_id === marketplace.me?.id : true));
     const unique = new Map(scoped.map((gig) => [gig.id, gig]));
@@ -287,14 +287,16 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                 venue={[gig.city, gig.region].filter(Boolean).join(", ")}
                 timing={gig.start_time ? `${gig.event_date} at ${gig.start_time.slice(0, 5)}` : gig.event_date}
                 budget={gig.budget_min && gig.budget_max ? `${gig.currency_code} ${Number(gig.budget_min).toLocaleString()} - ${Number(gig.budget_max).toLocaleString()}` : "Budget open"}
-                urgency={gig.is_urgent ? "Urgent" : "Open"}
+                urgency={gig.is_urgent ? "Urgent" : gig.availability_label}
                 roles={gig.required_categories.map((item) => item.name)}
                 applicantCount={role === "client" ? gig.interests_count : 0}
                 interestStatusLabel={role === "talent" ? getInterestStatusLabel(gig.my_interest_status) : null}
                 metaLabel={
                   role === "client"
                     ? `${gig.interests_count} ${gig.interests_count === 1 ? "talent has" : "talents have"} shown interest. Tap to review.`
-                    : gig.my_interest_status
+                    : gig.is_available === false
+                      ? gig.availability_label
+                      : gig.my_interest_status
                       ? "This gig already has your response on record."
                       : "Tap to review details and show interest."
                 }
@@ -308,6 +310,14 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             <Text style={styles.helperSubtext}>
               Open gigs will appear here once organizers publish them. Some bookings may still require talent categories on your profile before you can submit interest.
             </Text>
+          ) : null}
+          {marketplace.gigsNextPage ? (
+            <SecondaryButton
+              label="Load more opportunities"
+              onPress={() => {
+                void marketplace.loadMoreGigs();
+              }}
+            />
           ) : null}
           {marketplace.error ? <Text style={styles.error}>{marketplace.error}</Text> : null}
         </View>
@@ -525,7 +535,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       </View>
                       <View style={[styles.talentGigUrgencyPill, selectedGig.is_urgent ? styles.talentGigUrgencyPillUrgent : undefined]}>
                         <Text style={[styles.talentGigUrgencyLabel, selectedGig.is_urgent ? styles.talentGigUrgencyLabelUrgent : undefined]}>
-                          {selectedGig.is_urgent ? "Urgent" : "Open"}
+                          {selectedGig.is_urgent ? "Urgent" : selectedGig.availability_label}
                         </Text>
                       </View>
                     </View>
@@ -573,10 +583,14 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                   <View style={styles.talentStatusCard}>
                     <Text style={styles.talentStatusLabel}>Your current status</Text>
                     <Text style={styles.talentStatusValue}>
-                      {getInterestStatusLabel(selectedGig.my_interest_status) || selectedGig.my_interest_status}
+                      {selectedGig.my_interest_status
+                        ? getInterestStatusLabel(selectedGig.my_interest_status) || selectedGig.my_interest_status
+                        : selectedGig.availability_label}
                     </Text>
                     <Text style={styles.talentStatusBody}>
-                      {selectedGig.my_interest_status === "invited"
+                      {selectedGig.is_available === false && !selectedGig.my_interest_status
+                        ? "This opportunity has moved into a booking and is no longer accepting new interest. Check your bookings or messages for the next step."
+                        : selectedGig.my_interest_status === "invited"
                         ? "The organizer invited you to this opportunity. Accept it to continue toward booking, or decline if you are unavailable."
                         : selectedGig.my_interest_status === "invite_accepted"
                           ? "Invitation accepted. The organizer can now prepare the booking. Keep the conversation open for the next step."

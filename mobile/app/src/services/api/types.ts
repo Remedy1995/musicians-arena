@@ -182,7 +182,16 @@ export type GigListItem = {
   interests_count: number;
   my_interest_status: string | null;
   my_interest_id: string | null;
+  is_available: boolean;
+  availability_label: string;
   created_at: string;
+};
+
+export type PageResponse<T> = {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
 };
 
 export type GigInterestItem = {
@@ -440,6 +449,29 @@ export type ReviewItem = {
   rating: number;
   comment: string;
   created_at: string;
+};
+
+export type WalletTransaction = {
+  id: string;
+  kind: "payment" | "payout" | "refund";
+  direction: "in" | "out";
+  label: string;
+  amount: string;
+  currency_code: string;
+  status: string;
+  created_at: string;
+};
+
+export type WalletSummary = {
+  currency_code: string;
+  balance_available: string;
+  balance_pending: string;
+  funds_received: string;
+  funds_disbursed: string;
+  funds_held: string;
+  refunds_received: string;
+  transactions: WalletTransaction[];
+  settlement_note: string;
 };
 
 export type PushDevice = {

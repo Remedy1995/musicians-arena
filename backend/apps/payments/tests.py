@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from unittest.mock import patch
+from rest_framework.test import APIClient
 
 from apps.bookings.models import Booking
 from apps.bookings.serializers import BookingActionSerializer
@@ -23,6 +24,26 @@ from apps.payments.services import (
     process_paystack_refund_webhook,
     verify_paystack_payment,
 )
+
+
+class WalletSummaryViewTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="wallet_user",
+            email="wallet@example.com",
+            phone="233200000003",
+            password="Password123",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def test_wallet_summary_starts_with_explicit_zero_balances(self):
+        response = self.client.get("/api/v1/payments/wallet/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["balance_available"], "0")
+        self.assertEqual(response.data["funds_held"], "0")
+        self.assertEqual(response.data["transactions"], [])
 
 
 class BookingPaymentPolicyTests(TestCase):

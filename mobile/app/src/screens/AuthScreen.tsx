@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { ActivityIndicator, ImageBackground, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, ImageBackground, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AuthMode } from "../AppShell";
 import { ApiError } from "../services/api/client";
@@ -24,12 +24,21 @@ function normalizePhoneForApi(value: string) {
   return compact.startsWith("00") ? `+${compact.slice(2)}` : compact;
 }
 
+const countryCodes = [
+  { label: "Ghana", value: "+233" },
+  { label: "Nigeria", value: "+234" },
+  { label: "United Kingdom", value: "+44" },
+  { label: "United States", value: "+1" },
+];
+
 export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<"network" | "form">("form");
   const [showPassword, setShowPassword] = useState(false);
+  const [countryPickerOpen, setCountryPickerOpen] = useState(false);
+  const [phoneCountryCode, setPhoneCountryCode] = useState("+233");
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [form, setForm] = useState({
     username: "",
@@ -80,7 +89,8 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
       setErrorKind("form");
       return;
     }
-    const normalizedPhone = normalizePhoneForApi(form.phone);
+    const localPhone = form.phone.replace(/[^0-9]/g, "").replace(/^0/, "");
+    const normalizedPhone = localPhone ? normalizePhoneForApi(`${phoneCountryCode}${localPhone}`) : "";
     if (mode === "register" && normalizedPhone && !/^\+\d{7,15}$/.test(normalizedPhone)) {
       setError("Enter your phone number with a country code, for example +233 24 123 4567.");
       setErrorKind("form");
@@ -218,16 +228,21 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
                 leftAccessory={<MaterialCommunityIcons name="email-outline" size={20} color={theme.semanticColors.textMuted} />}
               />
               <TextField
-                label="Phone with country code"
+                label="Phone number"
                 value={form.phone}
                 onChangeText={(value) => {
                   setError(null);
                   setErrorKind("form");
-                  setForm((current) => ({ ...current, phone: value }));
+                  setForm((current) => ({ ...current, phone: value.replace(/[^0-9]/g, "") }));
                 }}
                 keyboardType="phone-pad"
-                helperText="Optional. Example: +233 24 123 4567"
-                leftAccessory={<MaterialCommunityIcons name="phone-outline" size={20} color={theme.semanticColors.textMuted} />}
+                helperText="Optional. We preselected Ghana (+233). You can change the country code."
+                leftAccessory={
+                  <Pressable onPress={() => setCountryPickerOpen(true)} style={styles.countryCodeButton} accessibilityLabel="Choose country code">
+                    <Text style={styles.countryCodeLabel}>{phoneCountryCode}</Text>
+                    <MaterialCommunityIcons name="chevron-down" size={15} color={theme.semanticColors.textMuted} />
+                  </Pressable>
+                }
               />
             </>
           ) : null}
@@ -298,6 +313,26 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
           />
         </View>
       </View>
+      <Modal visible={countryPickerOpen} transparent animationType="fade" onRequestClose={() => setCountryPickerOpen(false)}>
+        <Pressable style={styles.countryModalBackdrop} onPress={() => setCountryPickerOpen(false)}>
+          <View style={styles.countryModalCard}>
+            <Text style={styles.countryModalTitle}>Choose country code</Text>
+            {countryCodes.map((country) => (
+              <Pressable
+                key={country.value}
+                onPress={() => {
+                  setPhoneCountryCode(country.value);
+                  setCountryPickerOpen(false);
+                }}
+                style={styles.countryOption}
+              >
+                <Text style={styles.countryOptionLabel}>{country.label}</Text>
+                <Text style={styles.countryOptionCode}>{country.value}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
     </Screen>
   );
 }
@@ -312,7 +347,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing[5],
   },
   brandStage: {
-    minHeight: 290,
+    minHeight: 224,
     position: "relative",
     overflow: "hidden",
     borderRadius: theme.radius.xl,
@@ -443,6 +478,51 @@ const styles = StyleSheet.create({
   },
   form: {
     gap: theme.spacing[3],
+  },
+  countryCodeButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  countryCodeLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.textSecondary,
+  },
+  countryModalBackdrop: {
+    flex: 1,
+    justifyContent: "center",
+    padding: theme.layout.screenPadding,
+    backgroundColor: theme.semanticColors.overlay,
+  },
+  countryModalCard: {
+    padding: theme.spacing[4],
+    borderRadius: theme.radius.xl,
+    backgroundColor: theme.semanticColors.surface,
+    gap: theme.spacing[2],
+  },
+  countryModalTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.lg,
+    color: theme.semanticColors.textPrimary,
+    marginBottom: theme.spacing[2],
+  },
+  countryOption: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: theme.spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.semanticColors.borderSoft,
+  },
+  countryOptionLabel: {
+    fontFamily: theme.typography.fontFamily.bodyMedium,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textPrimary,
+  },
+  countryOptionCode: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.primary,
   },
   passwordGuide: {
     gap: theme.spacing[2],

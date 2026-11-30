@@ -61,10 +61,14 @@ class AddCapabilityView(ScopedWriteThrottleMixin, APIView):
                 profile.save(update_fields=["display_name", "updated_at"])
             talent_profile, _ = TalentProfile.objects.get_or_create(
                 user=request.user,
-                defaults={"primary_category": categories[0]},
+                defaults={
+                    "primary_category": categories[0],
+                    "years_of_experience": serializer.validated_data.get("years_of_experience", 0),
+                },
             )
             talent_profile.primary_category = categories[0]
-            talent_profile.save(update_fields=["primary_category", "updated_at"])
+            talent_profile.years_of_experience = serializer.validated_data.get("years_of_experience", 0)
+            talent_profile.save(update_fields=["primary_category", "years_of_experience", "updated_at"])
             TalentSkill.objects.bulk_create(
                 [TalentSkill(talent_profile=talent_profile, category=category) for category in categories],
                 ignore_conflicts=True,

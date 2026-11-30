@@ -4,6 +4,9 @@ from apps.messaging.models import Conversation, ConversationParticipant, Message
 
 
 def get_or_create_conversation(*, initiated_by, participant, conversation_type, booking=None, gig=None):
+    if gig is None and booking is not None:
+        gig = booking.gig
+
     if gig is not None:
         conversation = (
             Conversation.objects.filter(

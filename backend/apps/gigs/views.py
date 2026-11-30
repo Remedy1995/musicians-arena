@@ -1,10 +1,12 @@
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from apps.accounts.models import User
+from apps.bookings.models import Booking
+from apps.common.pagination import OptionalMarketplacePagination
 from apps.bookings.serializers import BookingSerializer
 from apps.common.throttling import ScopedWriteThrottleMixin
 from apps.gigs.filters import GigFilter
@@ -42,6 +44,7 @@ class GigListCreateView(ScopedWriteThrottleMixin, generics.ListCreateAPIView):
     search_fields = ["title", "description", "city", "region", "requirements"]
     ordering_fields = ["event_date", "created_at", "budget_max"]
     filterset_class = GigFilter
+    pagination_class = OptionalMarketplacePagination
     throttle_scope = "gig_write"
 
     def get_queryset(self):
@@ -51,12 +54,21 @@ class GigListCreateView(ScopedWriteThrottleMixin, generics.ListCreateAPIView):
             .annotate(interests_count=Count("interests", distinct=True))
             .order_by("-is_urgent", "event_date", "-created_at")
         )
+        active_booking = Booking.objects.filter(gig_id=OuterRef("pk")).exclude(
+            status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]
+        )
+        queryset = queryset.annotate(has_active_booking=Exists(active_booking))
         user = self.request.user
         if not user.is_authenticated:
-            return queryset.filter(status=Gig.Status.OPEN, visibility=Gig.Visibility.PUBLIC, organizer__is_active=True)
+            return queryset.filter(
+                status=Gig.Status.OPEN,
+                visibility=Gig.Visibility.PUBLIC,
+                organizer__is_active=True,
+                has_active_booking=False,
+            )
 
         if user.has_capability("talent"):
-            queryset = queryset.filter(status=Gig.Status.OPEN, organizer__is_active=True).filter(
+            queryset = queryset.filter(status=Gig.Status.OPEN, organizer__is_active=True, has_active_booking=False).filter(
                 Q(visibility=Gig.Visibility.PUBLIC)
                 | Q(visibility=Gig.Visibility.VERIFIED_ONLY, organizer__isnull=False)
                 | Q(organizer=user)
@@ -85,6 +97,7 @@ class MyGigListView(generics.ListAPIView):
     serializer_class = GigListSerializer
     permission_classes = [permissions.IsAuthenticated]
     queryset = Gig.objects.none()
+    pagination_class = OptionalMarketplacePagination
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -96,6 +109,13 @@ class MyGigListView(generics.ListAPIView):
             .select_related("organizer", "organizer__profile", "event_type")
             .prefetch_related("required_categories__category")
             .annotate(interests_count=Count("interests", distinct=True))
+            .annotate(
+                has_active_booking=Exists(
+                    Booking.objects.filter(gig_id=OuterRef("pk")).exclude(
+                        status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]
+                    )
+                )
+            )
             .order_by("-created_at")
         )
 
@@ -115,6 +135,13 @@ class GigDetailView(ScopedWriteThrottleMixin, generics.RetrieveUpdateAPIView):
             .filter(organizer__is_active=True)
             .prefetch_related("required_categories__category", "interests__talent", "interests__talent__profile")
             .annotate(interests_count=Count("interests", distinct=True))
+            .annotate(
+                has_active_booking=Exists(
+                    Booking.objects.filter(gig_id=OuterRef("pk")).exclude(
+                        status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]
+                    )
+                )
+            )
         )
 
     def get_serializer_class(self):

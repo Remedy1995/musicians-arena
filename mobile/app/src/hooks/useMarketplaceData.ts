@@ -28,6 +28,7 @@ type MarketplaceDataState = {
   eventTypes: EventType[];
   talentProfile: TalentProfileMe | null;
   talentMedia: TalentMediaItem[];
+  gigsNextPage: number | null;
 };
 
 const initialState: MarketplaceDataState = {
@@ -42,6 +43,7 @@ const initialState: MarketplaceDataState = {
   eventTypes: [],
   talentProfile: null,
   talentMedia: [],
+  gigsNextPage: 1,
 };
 
 export function useMarketplaceData(token: string) {
@@ -58,7 +60,7 @@ export function useMarketplaceData(token: string) {
       const [talentsResult, gigsResult, bookingsResult, conversationsResult, notificationsResult, unreadResult, categoriesResult, eventTypesResult] =
         await Promise.allSettled([
           api.talents(),
-          api.gigs(token),
+          api.gigsPage(token, 1),
           api.bookings(token),
           api.conversations(token),
           api.notifications(token),
@@ -75,7 +77,11 @@ export function useMarketplaceData(token: string) {
       setData((current) => ({
         me,
         talents: talentsResult?.status === "fulfilled" ? talentsResult.value : current.talents,
-        gigs: gigsResult?.status === "fulfilled" ? gigsResult.value : current.gigs,
+        gigs: gigsResult?.status === "fulfilled" ? gigsResult.value.results : current.gigs,
+        gigsNextPage:
+          gigsResult?.status === "fulfilled" && gigsResult.value.next
+            ? 2
+            : null,
         bookings: bookingsResult?.status === "fulfilled" ? bookingsResult.value : current.bookings,
         conversations: conversationsResult?.status === "fulfilled" ? conversationsResult.value : current.conversations,
         notifications: notificationsResult?.status === "fulfilled" ? notificationsResult.value : current.notifications,
@@ -220,6 +226,16 @@ export function useMarketplaceData(token: string) {
     });
   }, []);
 
+  const loadMoreGigs = useCallback(async () => {
+    if (!data.gigsNextPage) return;
+    const response = await api.gigsPage(token, data.gigsNextPage);
+    setData((current) => ({
+      ...current,
+      gigs: [...current.gigs, ...response.results.filter((item) => !current.gigs.some((existing) => existing.id === item.id))],
+      gigsNextPage: response.next ? (current.gigsNextPage ?? 1) + 1 : null,
+    }));
+  }, [data.gigsNextPage, token]);
+
   return {
     ...data,
     loading,
@@ -227,6 +243,7 @@ export function useMarketplaceData(token: string) {
     refresh,
     applyChatEvent,
     markNotificationReadLocal,
+    loadMoreGigs,
     notificationSocketConnected,
   };
 }

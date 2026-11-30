@@ -143,7 +143,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
         role={role}
         currentUser={currentUser}
         token={token}
-        availableGigs={marketplace.gigs.filter((gig) => gig.organizer_id === currentUser.id && gig.status === "open")}
+        availableGigs={marketplace.gigs.filter((gig) => gig.organizer_id === currentUser.id && gig.status === "open" && gig.is_available !== false)}
         loading={talentDetailLoading}
         error={talentDetailError}
         onInvitationSent={() => void marketplace.refresh()}
@@ -291,7 +291,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
                   venue={[gig.city, gig.region].filter(Boolean).join(", ")}
                   timing={formatEventMoment(gig.event_date, gig.start_time)}
                   budget={formatBudget(gig.currency_code, gig.budget_min, gig.budget_max)}
-                  urgency={gig.is_urgent ? "Urgent" : "Open"}
+                  urgency={gig.is_urgent ? "Urgent" : gig.availability_label}
                   roles={gig.required_categories.map((item) => item.name)}
                   metaLabel="Tap to view opportunity details."
                 />

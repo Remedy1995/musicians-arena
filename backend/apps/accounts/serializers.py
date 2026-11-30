@@ -110,6 +110,7 @@ class AddCapabilitySerializer(serializers.Serializer):
         many=True,
         required=False,
     )
+    years_of_experience = serializers.IntegerField(required=False, min_value=0, default=0)
 
     def validate_capability(self, value):
         if UserCapability.objects.filter(user=self.context["request"].user, capability=value).exists():

@@ -14,6 +14,7 @@ export type CapabilitySetupPayload = {
   organization_location?: string;
   organization_description?: string;
   skill_category_ids?: string[];
+  years_of_experience?: number;
 };
 
 type CapabilitySetupModalProps = {
@@ -87,6 +88,14 @@ export function CapabilitySetupModal({
                 onChangeText={(value) => setForm((current) => ({ ...current, displayName: value }))}
                 placeholder="How organizers should know you"
               />
+              <TextField
+                label="Years of experience"
+                value={form.yearsOfExperience}
+                onChangeText={(value) => setForm((current) => ({ ...current, yearsOfExperience: value.replace(/[^0-9]/g, "") }))}
+                placeholder="e.g. 3"
+                helperText="A whole number helps organizers understand your experience level. Enter 0 if you are starting out."
+                keyboardType="phone-pad"
+              />
               <View style={styles.categoryGroup}>
                 <View style={styles.categoryHeader}>
                   <Text style={styles.fieldLabel}>Talent categories</Text>
@@ -132,6 +141,7 @@ export function CapabilitySetupModal({
                   : {
                       display_name: form.displayName.trim(),
                       skill_category_ids: form.skillCategoryIds,
+                      years_of_experience: Number(form.yearsOfExperience || 0),
                     },
               )
             }
@@ -152,6 +162,7 @@ function useCapabilityForm(visible: boolean, capability: Capability | null) {
     organizationLocation: "",
     organizationDescription: "",
     skillCategoryIds: [] as string[],
+    yearsOfExperience: "",
   });
 
   useEffect(() => {
@@ -162,6 +173,7 @@ function useCapabilityForm(visible: boolean, capability: Capability | null) {
         organizationLocation: "",
         organizationDescription: "",
         skillCategoryIds: [],
+        yearsOfExperience: "",
       });
     }
   }, [capability, visible]);

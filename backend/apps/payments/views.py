@@ -6,10 +6,11 @@ from rest_framework.views import APIView
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from django.conf import settings
+from django.db.models import Sum
 import json
 
 from apps.bookings.models import Booking
-from apps.payments.models import Payment, Payout, PayoutRecipient
+from apps.payments.models import Payment, Payout, PayoutRecipient, Refund
 from apps.payments.serializers import (
     BookingPaymentSummarySerializer,
     PaymentSerializer,
@@ -90,6 +91,95 @@ class PayoutRecipientView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
         return Response(PayoutRecipientSerializer(recipient).data, status=status.HTTP_200_OK)
 
+
+@extend_schema(tags=["Payments"], summary="Get the current user's wallet summary")
+class WalletSummaryView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        successful_payments = Payment.objects.filter(
+            payer=user,
+            status=Payment.Status.SUCCESSFUL,
+        ).exclude(payment_type=Payment.PaymentType.REFUND)
+        payouts = Payout.objects.filter(payee=user)
+        refunds = Refund.objects.filter(recipient=user)
+
+        def total(queryset, **filters):
+            return queryset.filter(**filters).aggregate(total=Sum("amount" if queryset.model is Refund else "net_amount"))[
+                "total"
+            ] or 0
+
+        paid_payouts = total(payouts, status=Payout.Status.PAID)
+        pending_payouts = total(payouts, status__in=[Payout.Status.PENDING, Payout.Status.PROCESSING])
+        paid_refunds = total(refunds, status=Refund.Status.PAID)
+        pending_refunds = total(refunds, status__in=[Refund.Status.PENDING, Refund.Status.PROCESSING])
+        held_amount = successful_payments.filter(
+            fund_state__in=[
+                Payment.FundState.HELD,
+                Payment.FundState.RELEASE_PENDING,
+                Payment.FundState.REFUND_PENDING,
+                Payment.FundState.DISPUTED,
+            ]
+        ).aggregate(total=Sum("amount"))["total"] or 0
+        disbursed_amount = successful_payments.aggregate(total=Sum("amount"))["total"] or 0
+
+        transactions = []
+        for payment in successful_payments.order_by("-created_at")[:10]:
+            transactions.append(
+                {
+                    "id": str(payment.id),
+                    "kind": "payment",
+                    "direction": "out",
+                    "label": payment.get_payment_type_display(),
+                    "amount": str(payment.amount),
+                    "currency_code": payment.currency_code,
+                    "status": payment.fund_state,
+                    "created_at": payment.created_at,
+                }
+            )
+        for payout in payouts.order_by("-created_at")[:10]:
+            transactions.append(
+                {
+                    "id": str(payout.id),
+                    "kind": "payout",
+                    "direction": "in",
+                    "label": "Talent payout",
+                    "amount": str(payout.net_amount),
+                    "currency_code": "GHS",
+                    "status": payout.status,
+                    "created_at": payout.created_at,
+                }
+            )
+        for refund in refunds.order_by("-created_at")[:10]:
+            transactions.append(
+                {
+                    "id": str(refund.id),
+                    "kind": "refund",
+                    "direction": "in",
+                    "label": "Booking refund",
+                    "amount": str(refund.amount),
+                    "currency_code": refund.currency_code,
+                    "status": refund.status,
+                    "created_at": refund.created_at,
+                }
+            )
+        transactions.sort(key=lambda item: item["created_at"], reverse=True)
+
+        return Response(
+            {
+                "currency_code": "GHS",
+                "balance_available": str(paid_payouts + paid_refunds),
+                "balance_pending": str(pending_payouts + pending_refunds),
+                "funds_received": str(paid_payouts + paid_refunds),
+                "funds_disbursed": str(disbursed_amount),
+                "funds_held": str(held_amount),
+                "refunds_received": str(paid_refunds),
+                "transactions": transactions[:20],
+                "settlement_note": "Booking payouts are released after completion confirmation and provider settlement. No manual cash-out is required for booking payouts.",
+            },
+            status=status.HTTP_200_OK,
+        )
 
 @extend_schema(tags=["Payments"], summary="Get booking payment summary", responses=BookingPaymentSummarySerializer)
 class BookingPaymentSummaryView(APIView):
