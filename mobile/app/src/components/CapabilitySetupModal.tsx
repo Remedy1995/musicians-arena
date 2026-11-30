@@ -1,7 +1,8 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useEffect, useState } from "react";
 
 import { Capability, TalentCategory } from "../services/api/types";
+import { AppModal } from "./AppModal";
 import { ModalCloseButton } from "./ModalCloseButton";
 import { ModalSurface } from "./ModalSurface";
 import { PrimaryButton } from "./PrimaryButton";
@@ -42,7 +43,7 @@ export function CapabilitySetupModal({
   if (!capability) return null;
 
   return (
-    <Modal animationType="slide" visible={visible} onRequestClose={onClose}>
+    <AppModal animationType="slide" visible={visible} onRequestClose={onClose}>
       <ModalSurface style={styles.screen}>
         <View style={styles.header}>
           <View style={styles.headerCopy}>
@@ -151,7 +152,7 @@ export function CapabilitySetupModal({
           </Pressable>
         </ScrollView>
       </ModalSurface>
-    </Modal>
+    </AppModal>
   );
 }
 

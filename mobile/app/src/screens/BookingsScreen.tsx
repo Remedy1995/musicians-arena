@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
-import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
@@ -8,6 +8,7 @@ import { BookingItem, BookingPaymentSummary, DisputeItem, ReviewItem, UserSummar
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { BookingCard } from "../components/BookingCard";
+import { AppModal } from "../components/AppModal";
 import { CompactStatusMenu } from "../components/CompactStatusMenu";
 import { PageHeader } from "../components/PageHeader";
 import { PrimaryButton } from "../components/PrimaryButton";
@@ -271,7 +272,7 @@ export function BookingsScreen({
         </View>
       ) : null}
 
-      <Modal
+      <AppModal
         animationType="slide"
         visible={actionOpen && activeActionForm === null && !historyOpen}
         onRequestClose={() => setActionOpen(false)}
@@ -618,8 +619,8 @@ export function BookingsScreen({
             </ScrollView>
           ) : null}
         </ModalSurface>
-      </Modal>
-      <Modal
+      </AppModal>
+      <AppModal
         animationType="slide"
         visible={disputeOpen}
         onRequestClose={() => setDisputeOpen(false)}
@@ -662,8 +663,8 @@ export function BookingsScreen({
             />
           </ScrollView>
         </ModalSurface>
-      </Modal>
-      <Modal
+      </AppModal>
+      <AppModal
         animationType="fade"
         transparent
         visible={activeActionForm !== null}
@@ -755,8 +756,8 @@ export function BookingsScreen({
             </ScrollView>
           </View>
         </ModalSurface>
-      </Modal>
-      <Modal
+      </AppModal>
+      <AppModal
         animationType="slide"
         visible={historyOpen}
         onRequestClose={() => {
@@ -811,8 +812,8 @@ export function BookingsScreen({
             )}
           </ScrollView>
         </ModalSurface>
-      </Modal>
-      <Modal
+      </AppModal>
+      <AppModal
         transparent
         animationType="fade"
         visible={reviewOpen}
@@ -862,7 +863,7 @@ export function BookingsScreen({
             </View>
           </View>
         </ModalSurface>
-      </Modal>
+      </AppModal>
     </Screen>
   );
 

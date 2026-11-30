@@ -2,10 +2,11 @@ import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
-import { Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { AppModal } from "../components/AppModal";
 import { Screen } from "../components/Screen";
 import { SectionHeader } from "../components/SectionHeader";
 import { SecondaryButton } from "../components/SecondaryButton";
@@ -627,7 +628,7 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
         onConfirm={() => void handleDeleteAccount()}
       />
 
-      <Modal animationType="slide" visible={portfolioOpen} onRequestClose={() => setPortfolioOpen(false)}>
+      <AppModal animationType="slide" visible={portfolioOpen} onRequestClose={() => setPortfolioOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleWrap}>
@@ -718,8 +719,8 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
             {portfolioError ? <Text style={styles.error}>{portfolioError}</Text> : null}
           </ScrollView>
         </ModalSurface>
-      </Modal>
-      <Modal animationType="slide" visible={Boolean(selectedMedia)} onRequestClose={() => setSelectedMediaId(null)}>
+      </AppModal>
+      <AppModal animationType="slide" visible={Boolean(selectedMedia)} onRequestClose={() => setSelectedMediaId(null)}>
         <ModalSurface style={styles.mediaModalScreen}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleWrap}>
@@ -805,7 +806,7 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
             </ScrollView>
           ) : null}
         </ModalSurface>
-      </Modal>
+      </AppModal>
     </Screen>
   );
 
@@ -1240,7 +1241,7 @@ function DeleteAccountModal({
   onConfirm: () => void;
 }) {
   return (
-    <Modal transparent animationType="fade" visible={visible} onRequestClose={onClose}>
+    <AppModal transparent animationType="fade" visible={visible} onRequestClose={onClose}>
       <ModalSurface style={deleteAccountStyles.overlay}>
         <View style={deleteAccountStyles.card}>
           <View style={deleteAccountStyles.header}>
@@ -1276,7 +1277,7 @@ function DeleteAccountModal({
           </View>
         </View>
       </ModalSurface>
-    </Modal>
+    </AppModal>
   );
 }
 

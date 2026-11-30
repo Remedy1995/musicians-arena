@@ -1,8 +1,9 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { Capability } from "../services/api/types";
+import { AppModal } from "./AppModal";
 import { ModalCloseButton } from "./ModalCloseButton";
 import { ModalSurface } from "./ModalSurface";
 import { theme } from "../theme/theme";
@@ -54,7 +55,7 @@ export function WorkspaceSwitcherModal({
   const activeWorkspaceLabel = role === "client" ? "Organizer" : role === "talent" ? "Talent" : "Personal account";
 
   return (
-    <Modal animationType="fade" transparent statusBarTranslucent visible={visible} onRequestClose={onClose}>
+    <AppModal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
       <ModalSurface style={styles.overlay}>
         <View style={styles.sheet}>
           <View style={styles.grabber} />
@@ -134,7 +135,7 @@ export function WorkspaceSwitcherModal({
           </View>
         </View>
       </ModalSurface>
-    </Modal>
+    </AppModal>
   );
 }
 

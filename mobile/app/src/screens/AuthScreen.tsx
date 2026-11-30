@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { ActivityIndicator, ImageBackground, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, ImageBackground, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AuthMode } from "../AppShell";
 import { ApiError } from "../services/api/client";
 import { api } from "../services/api";
 import { AuthResponse } from "../services/api/types";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { AppModal } from "../components/AppModal";
 import { Screen } from "../components/Screen";
 import { TextField } from "../components/TextField";
 import { theme } from "../theme/theme";
@@ -313,7 +314,7 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
           />
         </View>
       </View>
-      <Modal visible={countryPickerOpen} transparent animationType="fade" onRequestClose={() => setCountryPickerOpen(false)}>
+      <AppModal visible={countryPickerOpen} transparent animationType="fade" onRequestClose={() => setCountryPickerOpen(false)}>
         <Pressable style={styles.countryModalBackdrop} onPress={() => setCountryPickerOpen(false)}>
           <View style={styles.countryModalCard}>
             <Text style={styles.countryModalTitle}>Choose country code</Text>
@@ -332,7 +333,7 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
             ))}
           </View>
         </Pressable>
-      </Modal>
+      </AppModal>
     </Screen>
   );
 }

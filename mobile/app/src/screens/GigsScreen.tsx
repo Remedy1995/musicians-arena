@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { DateTimeField } from "../components/DateTimeField";
+import { AppModal } from "../components/AppModal";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
 import { GigDetailItem, GigInterestItem, TalentListItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
@@ -323,7 +324,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
         </View>
       </View>
 
-      <Modal animationType="slide" visible={composerOpen} onRequestClose={() => setComposerOpen(false)}>
+      <AppModal animationType="slide" visible={composerOpen} onRequestClose={() => setComposerOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
           <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <View style={styles.modalHeader}>
@@ -504,9 +505,9 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
           </ScrollView>
           </KeyboardAvoidingView>
         </ModalSurface>
-      </Modal>
+      </AppModal>
 
-      <Modal animationType="slide" visible={interestOpen} onRequestClose={() => setInterestOpen(false)}>
+      <AppModal animationType="slide" visible={interestOpen} onRequestClose={() => setInterestOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
           <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <View style={styles.modalHeader}>
@@ -685,9 +686,9 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
           </ScrollView>
           </KeyboardAvoidingView>
         </ModalSurface>
-      </Modal>
+      </AppModal>
 
-      <Modal
+      <AppModal
         animationType="slide"
         visible={organizerGigOpen && !selectedInterest && !decisionTarget && !profileTarget}
         onRequestClose={() => setOrganizerGigOpen(false)}
@@ -831,9 +832,9 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             <Text style={styles.helperSubtext}>Loading gig details...</Text>
           )}
         </ModalSurface>
-      </Modal>
+      </AppModal>
 
-      <Modal
+      <AppModal
         animationType="fade"
         transparent
         visible={Boolean(selectedInterest)}
@@ -910,9 +911,9 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             ) : null}
           </View>
         </ModalSurface>
-      </Modal>
+      </AppModal>
 
-      <Modal
+      <AppModal
         transparent
         animationType="fade"
         visible={Boolean(decisionTarget)}
@@ -952,9 +953,9 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             </View>
           </View>
         </ModalSurface>
-      </Modal>
+      </AppModal>
 
-      <Modal
+      <AppModal
         animationType="slide"
         visible={Boolean(profileTarget)}
         onRequestClose={() => {
@@ -1027,7 +1028,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             )}
           </ScrollView>
         </ModalSurface>
-      </Modal>
+      </AppModal>
     </Screen>
   );
 

@@ -1,7 +1,7 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useRef, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
@@ -9,6 +9,7 @@ import { GigListItem, TalentDetailItem, TalentListItem, UserSummary } from "../s
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { GigCard } from "../components/GigCard";
+import { AppModal } from "../components/AppModal";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { Screen } from "../components/Screen";
 import { SectionHeader } from "../components/SectionHeader";
@@ -301,7 +302,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
         </View>
       ) : null}
 
-      <Modal animationType="slide" visible={inboxOpen} onRequestClose={() => setInboxOpen(false)}>
+      <AppModal animationType="slide" visible={inboxOpen} onRequestClose={() => setInboxOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
           <View style={styles.modalHeader}>
             <View>
@@ -347,7 +348,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
             {notificationError ? <Text style={styles.errorText}>{notificationError}</Text> : null}
           </ScrollView>
         </ModalSurface>
-      </Modal>
+      </AppModal>
 
     </Screen>
   );
@@ -502,7 +503,7 @@ function TalentDetailScreen({
         </ScrollView>
       )}
 
-      <Modal animationType="slide" visible={inviteOpen} onRequestClose={() => setInviteOpen(false)}>
+      <AppModal animationType="slide" visible={inviteOpen} onRequestClose={() => setInviteOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
           <View style={styles.modalHeader}>
             <View>
@@ -581,7 +582,7 @@ function TalentDetailScreen({
             />
           </ScrollView>
         </ModalSurface>
-      </Modal>
+      </AppModal>
     </Screen>
   );
 }

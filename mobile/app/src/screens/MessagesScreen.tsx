@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { useConversationSocket } from "../hooks/useConversationSocket";
@@ -10,6 +10,7 @@ import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { toMessageItem } from "../services/realtime/types";
 import { ConversationCard } from "../components/ConversationCard";
+import { AppModal } from "../components/AppModal";
 import { PageHeader } from "../components/PageHeader";
 import { ModalCloseButton } from "../components/ModalCloseButton";
 import { ModalSurface } from "../components/ModalSurface";
@@ -172,7 +173,7 @@ export function MessagesScreen({
         </View>
       </View>
 
-      <Modal animationType="slide" visible={detailOpen} onRequestClose={() => setDetailOpen(false)}>
+      <AppModal animationType="slide" visible={detailOpen} onRequestClose={() => setDetailOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
           <KeyboardAvoidingView
             style={styles.modalKeyboard}
@@ -214,7 +215,7 @@ export function MessagesScreen({
           </View>
           </KeyboardAvoidingView>
         </ModalSurface>
-      </Modal>
+      </AppModal>
     </Screen>
   );
 
