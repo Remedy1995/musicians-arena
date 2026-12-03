@@ -8,10 +8,11 @@ import { ApiError } from "../services/api/client";
 import { api } from "../services/api";
 import { AuthResponse } from "../services/api/types";
 import { PrimaryButton } from "../components/PrimaryButton";
-import { AppModal } from "../components/AppModal";
 import { Screen } from "../components/Screen";
 import { TextField } from "../components/TextField";
 import { theme } from "../theme/theme";
+import { CountryPicker } from "react-native-country-picker-modal";
+import type { CountryCode } from "react-native-country-picker-modal";
 
 type AuthScreenProps = {
   initialMode: AuthMode;
@@ -25,21 +26,14 @@ function normalizePhoneForApi(value: string) {
   return compact.startsWith("00") ? `+${compact.slice(2)}` : compact;
 }
 
-const countryCodes = [
-  { label: "Ghana", value: "+233" },
-  { label: "Nigeria", value: "+234" },
-  { label: "United Kingdom", value: "+44" },
-  { label: "United States", value: "+1" },
-];
-
 export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<"network" | "form">("form");
   const [showPassword, setShowPassword] = useState(false);
-  const [countryPickerOpen, setCountryPickerOpen] = useState(false);
   const [phoneCountryCode, setPhoneCountryCode] = useState("+233");
+  const [phoneCountry, setPhoneCountry] = useState<CountryCode>("GH");
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [form, setForm] = useState({
     username: "",
@@ -237,12 +231,21 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
                   setForm((current) => ({ ...current, phone: value.replace(/[^0-9]/g, "") }));
                 }}
                 keyboardType="phone-pad"
-                helperText="Optional. We preselected Ghana (+233). You can change the country code."
                 leftAccessory={
-                  <Pressable onPress={() => setCountryPickerOpen(true)} style={styles.countryCodeButton} accessibilityLabel="Choose country code">
-                    <Text style={styles.countryCodeLabel}>{phoneCountryCode}</Text>
-                    <MaterialCommunityIcons name="chevron-down" size={15} color={theme.semanticColors.textMuted} />
-                  </Pressable>
+                  <View style={styles.countryCodeButton} accessibilityLabel="Choose country code">
+                    <CountryPicker
+                      countryCode={phoneCountry}
+                      withFilter
+                      withFlagButton
+                      withCallingCodeButton
+                      withCallingCode
+                      onSelect={(country) => {
+                        setPhoneCountry(country.cca2);
+                        setPhoneCountryCode(country.callingCode[0] ? `+${country.callingCode[0]}` : "+233");
+                      }}
+                      containerButtonStyle={styles.countryPickerButton}
+                    />
+                  </View>
                 }
               />
             </>
@@ -314,26 +317,6 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
           />
         </View>
       </View>
-      <AppModal visible={countryPickerOpen} transparent animationType="fade" onRequestClose={() => setCountryPickerOpen(false)}>
-        <Pressable style={styles.countryModalBackdrop} onPress={() => setCountryPickerOpen(false)}>
-          <View style={styles.countryModalCard}>
-            <Text style={styles.countryModalTitle}>Choose country code</Text>
-            {countryCodes.map((country) => (
-              <Pressable
-                key={country.value}
-                onPress={() => {
-                  setPhoneCountryCode(country.value);
-                  setCountryPickerOpen(false);
-                }}
-                style={styles.countryOption}
-              >
-                <Text style={styles.countryOptionLabel}>{country.label}</Text>
-                <Text style={styles.countryOptionCode}>{country.value}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      </AppModal>
     </Screen>
   );
 }
@@ -484,6 +467,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
+  },
+  countryPickerButton: {
+    minWidth: 64,
+    flexDirection: "row",
+    alignItems: "center",
   },
   countryCodeLabel: {
     fontFamily: theme.typography.fontFamily.bodySemibold,

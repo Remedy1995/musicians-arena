@@ -20,6 +20,7 @@ type MarketplaceDataState = {
   me: MeResponse | null;
   talents: TalentListItem[];
   gigs: GigListItem[];
+  myGigs: GigListItem[];
   bookings: BookingItem[];
   conversations: ConversationItem[];
   notifications: NotificationItem[];
@@ -29,12 +30,14 @@ type MarketplaceDataState = {
   talentProfile: TalentProfileMe | null;
   talentMedia: TalentMediaItem[];
   gigsNextPage: number | null;
+  myGigsNextPage: number | null;
 };
 
 const initialState: MarketplaceDataState = {
   me: null,
   talents: [],
   gigs: [],
+  myGigs: [],
   bookings: [],
   conversations: [],
   notifications: [],
@@ -44,6 +47,7 @@ const initialState: MarketplaceDataState = {
   talentProfile: null,
   talentMedia: [],
   gigsNextPage: 1,
+  myGigsNextPage: null,
 };
 
 export function useMarketplaceData(token: string) {
@@ -57,7 +61,7 @@ export function useMarketplaceData(token: string) {
     setError(null);
     try {
       const me = await api.me(token);
-      const [talentsResult, gigsResult, bookingsResult, conversationsResult, notificationsResult, unreadResult, categoriesResult, eventTypesResult] =
+      const [talentsResult, gigsResult, bookingsResult, conversationsResult, notificationsResult, unreadResult, categoriesResult, eventTypesResult, myGigsResult] =
         await Promise.allSettled([
           api.talents(),
           api.gigsPage(token, 1),
@@ -67,6 +71,7 @@ export function useMarketplaceData(token: string) {
           api.unreadNotificationCount(token),
           api.talentCategories(),
           api.eventTypes(),
+          me.capabilities?.includes("organizer") ? api.myGigsPage(token, 1) : Promise.reject(new Error("Organizer workspace unavailable")),
         ]);
 
       const [talentProfileResult, talentMediaResult] =
@@ -78,8 +83,13 @@ export function useMarketplaceData(token: string) {
         me,
         talents: talentsResult?.status === "fulfilled" ? talentsResult.value : current.talents,
         gigs: gigsResult?.status === "fulfilled" ? gigsResult.value.results : current.gigs,
+        myGigs: myGigsResult?.status === "fulfilled" ? myGigsResult.value.results : current.myGigs,
         gigsNextPage:
           gigsResult?.status === "fulfilled" && gigsResult.value.next
+            ? 2
+            : null,
+        myGigsNextPage:
+          myGigsResult?.status === "fulfilled" && myGigsResult.value.next
             ? 2
             : null,
         bookings: bookingsResult?.status === "fulfilled" ? bookingsResult.value : current.bookings,
@@ -236,6 +246,16 @@ export function useMarketplaceData(token: string) {
     }));
   }, [data.gigsNextPage, token]);
 
+  const loadMoreMyGigs = useCallback(async () => {
+    if (!data.myGigsNextPage) return;
+    const response = await api.myGigsPage(token, data.myGigsNextPage);
+    setData((current) => ({
+      ...current,
+      myGigs: [...current.myGigs, ...response.results.filter((item) => !current.myGigs.some((existing) => existing.id === item.id))],
+      myGigsNextPage: response.next ? (current.myGigsNextPage ?? 1) + 1 : null,
+    }));
+  }, [data.myGigsNextPage, token]);
+
   return {
     ...data,
     loading,
@@ -244,6 +264,7 @@ export function useMarketplaceData(token: string) {
     applyChatEvent,
     markNotificationReadLocal,
     loadMoreGigs,
+    loadMoreMyGigs,
     notificationSocketConnected,
   };
 }

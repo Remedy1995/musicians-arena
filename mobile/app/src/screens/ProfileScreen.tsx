@@ -17,7 +17,7 @@ import { PageHeader } from "../components/PageHeader";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
-import { PayoutRecipient, UserSummary } from "../services/api/types";
+import { PayoutRecipient, TalentMediaItem, UserSummary } from "../services/api/types";
 import { theme } from "../theme/theme";
 
 type ProfileScreenProps = {
@@ -38,13 +38,26 @@ type ProfileScreenProps = {
 
 type ProfileCategory = "account" | "location" | "professional" | "payouts";
 
+function profileCategoryLabel(category: ProfileCategory) {
+  switch (category) {
+    case "location":
+      return "Location";
+    case "professional":
+      return "Professional details";
+    case "payouts":
+      return "Payout details";
+    default:
+      return "Account information";
+  }
+}
+
 export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onSignOut, marketplace }: ProfileScreenProps) {
   const { width } = useWindowDimensions();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<"basic" | "portfolio">("basic");
-  const [profileCategory, setProfileCategory] = useState<ProfileCategory>("account");
+  const [profileCategory, setProfileCategory] = useState<ProfileCategory | null>(null);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [portfolioError, setPortfolioError] = useState<string | null>(null);
   const [savingPortfolio, setSavingPortfolio] = useState(false);
@@ -218,6 +231,20 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
     );
   }
 
+  if (selectedMedia) {
+    return (
+      <PortfolioMediaDetailScreen
+        media={selectedMedia}
+        saving={savingPortfolio}
+        onBack={() => setSelectedMediaId(null)}
+        onDelete={(mediaId) => {
+          void handleDeletePortfolio(mediaId);
+          setSelectedMediaId(null);
+        }}
+      />
+    );
+  }
+
   return (
     <Screen>
       <PageHeader
@@ -239,8 +266,8 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
             }}
             style={styles.avatarPressable}
           >
-            {localProfilePhotoUri ? (
-              <Image source={{ uri: localProfilePhotoUri }} style={styles.avatarImage} resizeMode="cover" />
+            {profileImageUri ? (
+              <Image source={{ uri: profileImageUri }} style={styles.avatarImage} resizeMode="cover" />
             ) : (
               <View style={styles.avatarFallback}>
                 <Text style={styles.avatarFallbackLabel}>
@@ -281,10 +308,24 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
         </Pressable>
       ) : null}
 
+      <Pressable onPress={onSignOut} style={styles.signOutCard} accessibilityRole="button">
+        <View style={styles.signOutCardIcon}>
+          <MaterialCommunityIcons name="logout-variant" size={18} color={theme.colors.ember[600]} />
+        </View>
+        <View style={styles.walletLinkCopy}>
+          <Text style={styles.signOutCardTitle}>Sign out</Text>
+          <Text style={styles.walletLinkBody}>Leave this workspace on this device.</Text>
+        </View>
+        <MaterialCommunityIcons name="chevron-right" size={20} color={theme.colors.ember[600]} />
+      </Pressable>
+
       {role === "talent" ? (
         <View style={styles.segmentedControl}>
           <Pressable
-            onPress={() => setActiveSection("basic")}
+            onPress={() => {
+              setActiveSection("basic");
+              setProfileCategory(null);
+            }}
             style={[styles.segmentButton, activeSection === "basic" ? styles.segmentButtonActive : undefined]}
           >
             <Text style={[styles.segmentLabel, activeSection === "basic" ? styles.segmentLabelActive : undefined]}>
@@ -292,7 +333,10 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
             </Text>
           </Pressable>
           <Pressable
-            onPress={() => setActiveSection("portfolio")}
+            onPress={() => {
+              setActiveSection("portfolio");
+              setProfileCategory(null);
+            }}
             style={[styles.segmentButton, activeSection === "portfolio" ? styles.segmentButtonActive : undefined]}
           >
             <Text style={[styles.segmentLabel, activeSection === "portfolio" ? styles.segmentLabelActive : undefined]}>
@@ -302,7 +346,7 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
         </View>
       ) : null}
 
-      {activeSection === "basic" ? (
+      {activeSection === "basic" && profileCategory === null ? (
         <View style={styles.profileCategoryList}>
           {(role === "talent"
             ? [
@@ -334,9 +378,19 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
         </View>
       ) : null}
 
+      {activeSection === "basic" && profileCategory !== null ? (
+        <View style={styles.profileDetailHeader}>
+          <Pressable onPress={() => setProfileCategory(null)} style={styles.profileBackButton} accessibilityRole="button">
+            <MaterialCommunityIcons name="arrow-left" size={19} color={theme.semanticColors.textPrimary} />
+            <Text style={styles.profileBackLabel}>Back to profile</Text>
+          </Pressable>
+          <Text style={styles.profileDetailTitle}>{profileCategoryLabel(profileCategory)}</Text>
+        </View>
+      ) : null}
+
       <ScrollView contentContainerStyle={styles.form}>
         {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
-        {role !== "talent" || activeSection === "basic" ? (
+        {profileCategory !== null && (role !== "talent" || activeSection === "basic") ? (
           <>
             {role === "client" && profileCategory === "account" ? (
               <>
@@ -586,7 +640,7 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
           </View>
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        {role !== "talent" || activeSection === "basic" ? (
+        {profileCategory !== null && (role !== "talent" || activeSection === "basic") ? (
           <PrimaryButton
             label={saving ? "Saving..." : "Save profile"}
             onPress={() => {
@@ -598,12 +652,7 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
 
       <View style={styles.accountActions}>
         <Text style={styles.accountActionsLabel}>Account actions</Text>
-        <View style={styles.signOutRow}>
-          <MaterialCommunityIcons name="logout-variant" size={18} color={theme.colors.ember[600]} />
-          <Pressable onPress={onSignOut} style={styles.signOutButton}>
-            <Text style={styles.signOutLabel}>Sign out</Text>
-          </Pressable>
-        </View>
+        <Text style={styles.accountActionsHint}>Account deletion is permanent.</Text>
         <View style={styles.signOutRow}>
           <MaterialCommunityIcons name="trash-can-outline" size={18} color={theme.semanticColors.danger} />
           <Pressable
@@ -718,93 +767,6 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
             </View>
             {portfolioError ? <Text style={styles.error}>{portfolioError}</Text> : null}
           </ScrollView>
-        </ModalSurface>
-      </AppModal>
-      <AppModal animationType="slide" visible={Boolean(selectedMedia)} onRequestClose={() => setSelectedMediaId(null)}>
-        <ModalSurface style={styles.mediaModalScreen}>
-          <View style={styles.modalHeader}>
-            <View style={styles.modalTitleWrap}>
-              <Text style={[styles.modalTitle, styles.mediaModalTitle]}>{selectedMedia?.title || "Portfolio sample"}</Text>
-              <Text style={[styles.modalSubtitle, styles.mediaModalSubtitle]}>Portfolio preview</Text>
-            </View>
-            <ModalCloseButton onPress={() => setSelectedMediaId(null)} accessibilityLabel="Close portfolio preview" />
-          </View>
-          {selectedMedia ? (
-            <ScrollView contentContainerStyle={styles.mediaModalContent}>
-              {isHostedLinkItem(selectedMedia) ? (
-                <View style={styles.mediaLinkDetailCard}>
-                  <View style={styles.mediaLinkHero}>
-                    <MaterialCommunityIcons name="link-variant" size={42} color={theme.semanticColors.textOnDark} />
-                    <Text style={styles.mediaLinkHeroLabel}>Hosted media link</Text>
-                  </View>
-                  <Text style={styles.mediaLinkUrl} selectable>
-                    {selectedMedia.storage_url}
-                  </Text>
-                  <PrimaryButton
-                    label="Open link"
-                    onPress={() => {
-                      void Linking.openURL(selectedMedia.storage_url);
-                    }}
-                  />
-                </View>
-              ) : (
-                <View style={styles.mediaPreviewFrame}>
-                  {selectedMedia.media_type === "image" && (selectedMedia.thumbnail_url || selectedMedia.file_url || selectedMedia.storage_url) ? (
-                  <Image
-                    source={{ uri: selectedMedia.thumbnail_url || selectedMedia.file_url || selectedMedia.storage_url }}
-                    style={styles.mediaPreviewImage}
-                    resizeMode="cover"
-                  />
-                  ) : (
-                    <View
-                      style={[
-                        styles.mediaPreviewFallback,
-                        selectedMedia.media_type === "video" ? styles.mediaPreviewVideo : styles.mediaPreviewAudio,
-                      ]}
-                    >
-                      <MaterialCommunityIcons
-                        name={selectedMedia.media_type === "video" ? "play-circle-outline" : "waveform"}
-                        size={54}
-                        color={theme.semanticColors.textOnDark}
-                      />
-                      <Text style={styles.mediaPreviewFallbackLabel}>
-                        {selectedMedia.media_type === "video" ? "Video sample" : "Audio sample"}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              )}
-              <View style={styles.mediaInfoCard}>
-                <View style={styles.mediaInfoHeader}>
-                  <View style={styles.mediaTypePill}>
-                    <Text style={styles.mediaTypePillLabel}>
-                      {isHostedLinkItem(selectedMedia) ? "Link" : formatPortfolioType(selectedMedia.media_type)}
-                    </Text>
-                  </View>
-                  <Text style={styles.mediaProcessingLabel}>{formatPortfolioStatus(selectedMedia.processing_status)}</Text>
-                </View>
-                <Text style={styles.mediaInfoTitle}>{selectedMedia.title || "Portfolio sample"}</Text>
-                <Text style={styles.mediaInfoDescription}>
-                  {selectedMedia.description || "No description added yet. You can still use this sample to show your range."}
-                </Text>
-                <View style={styles.mediaMetaStack}>
-                  <Text style={styles.mediaMetaLine}>Visibility: {selectedMedia.visibility}</Text>
-                  <Text style={styles.mediaMetaLine}>Uploaded: {formatPortfolioDate(selectedMedia.created_at)}</Text>
-                  {isHostedLinkItem(selectedMedia) ? <Text style={styles.mediaMetaLine}>Source: Hosted URL</Text> : null}
-                  {selectedMedia.file_size_bytes ? (
-                    <Text style={styles.mediaMetaLine}>Size: {formatFileSize(selectedMedia.file_size_bytes)}</Text>
-                  ) : null}
-                </View>
-                <SecondaryButton
-                  label={savingPortfolio ? "Working..." : isHostedLinkItem(selectedMedia) ? "Delete link" : "Delete media"}
-                  onPress={() => {
-                    void handleDeletePortfolio(selectedMedia.id);
-                    setSelectedMediaId(null);
-                  }}
-                />
-              </View>
-            </ScrollView>
-          ) : null}
         </ModalSurface>
       </AppModal>
     </Screen>
@@ -1143,6 +1105,92 @@ function validatePortfolioAsset({
   }
 }
 
+function PortfolioMediaDetailScreen({
+  media,
+  saving,
+  onBack,
+  onDelete,
+}: {
+  media: TalentMediaItem;
+  saving: boolean;
+  onBack: () => void;
+  onDelete: (mediaId: string) => void;
+}) {
+  const hostedLink = isHostedLinkItem(media);
+
+  return (
+    <Screen>
+      <View style={styles.mediaDetailScreen}>
+        <View style={styles.mediaDetailHeader}>
+          <Pressable onPress={onBack} style={styles.mediaDetailBackButton} accessibilityRole="button" accessibilityLabel="Back to portfolio">
+            <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            <Text style={styles.mediaDetailBackLabel}>Back to portfolio</Text>
+          </Pressable>
+          <Text style={styles.mediaDetailSubtitle}>Portfolio preview</Text>
+        </View>
+        <Text style={styles.mediaDetailTitle}>{media.title || "Portfolio sample"}</Text>
+        {hostedLink ? (
+          <View style={styles.mediaLinkDetailCard}>
+            <View style={styles.mediaLinkHero}>
+              <MaterialCommunityIcons name="link-variant" size={42} color={theme.semanticColors.textOnDark} />
+              <Text style={styles.mediaLinkHeroLabel}>Hosted media link</Text>
+            </View>
+            <Text style={styles.mediaLinkUrl} selectable>
+              {media.storage_url}
+            </Text>
+            <PrimaryButton
+              label="Open link"
+              onPress={() => {
+                void Linking.openURL(media.storage_url);
+              }}
+            />
+          </View>
+        ) : (
+          <View style={styles.mediaPreviewFrame}>
+            {media.media_type === "image" && (media.thumbnail_url || media.file_url || media.storage_url) ? (
+              <Image
+                source={{ uri: media.thumbnail_url || media.file_url || media.storage_url }}
+                style={styles.mediaPreviewImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={[styles.mediaPreviewFallback, media.media_type === "video" ? styles.mediaPreviewVideo : styles.mediaPreviewAudio]}>
+                <MaterialCommunityIcons
+                  name={media.media_type === "video" ? "play-circle-outline" : "waveform"}
+                  size={54}
+                  color={theme.semanticColors.textOnDark}
+                />
+                <Text style={styles.mediaPreviewFallbackLabel}>{media.media_type === "video" ? "Video sample" : "Audio sample"}</Text>
+              </View>
+            )}
+          </View>
+        )}
+        <View style={styles.mediaInfoCard}>
+          <View style={styles.mediaInfoHeader}>
+            <View style={styles.mediaTypePill}>
+              <Text style={styles.mediaTypePillLabel}>{hostedLink ? "Link" : formatPortfolioType(media.media_type)}</Text>
+            </View>
+            <Text style={styles.mediaProcessingLabel}>{formatPortfolioStatus(media.processing_status)}</Text>
+          </View>
+          <Text style={styles.mediaInfoDescription}>
+            {media.description || "No description added yet. You can still use this sample to show your range."}
+          </Text>
+          <View style={styles.mediaMetaStack}>
+            <Text style={styles.mediaMetaLine}>Visibility: {media.visibility}</Text>
+            <Text style={styles.mediaMetaLine}>Uploaded: {formatPortfolioDate(media.created_at)}</Text>
+            {hostedLink ? <Text style={styles.mediaMetaLine}>Source: Hosted URL</Text> : null}
+            {media.file_size_bytes ? <Text style={styles.mediaMetaLine}>Size: {formatFileSize(media.file_size_bytes)}</Text> : null}
+          </View>
+          <SecondaryButton
+            label={saving ? "Working..." : hostedLink ? "Delete link" : "Delete media"}
+            onPress={() => onDelete(media.id)}
+          />
+        </View>
+      </View>
+    </Screen>
+  );
+}
+
 function formatPortfolioType(value: "image" | "audio" | "video") {
   switch (value) {
     case "image":
@@ -1364,6 +1412,30 @@ const styles = StyleSheet.create({
     lineHeight: theme.typography.lineHeight.xs,
     color: theme.semanticColors.textMuted,
   },
+  signOutCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    padding: theme.spacing[3],
+    marginTop: theme.spacing[2],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.ember[300],
+  },
+  signOutCardIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.dangerSoft,
+  },
+  signOutCardTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.colors.ember[600],
+  },
   profileCategoryList: {
     gap: theme.spacing[2],
     marginTop: theme.spacing[2],
@@ -1402,12 +1474,39 @@ const styles = StyleSheet.create({
     lineHeight: theme.typography.lineHeight.xs,
     color: theme.semanticColors.textMuted,
   },
+  profileDetailHeader: {
+    gap: theme.spacing[3],
+    marginTop: theme.spacing[3],
+    paddingBottom: theme.spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.semanticColors.borderSoft,
+  },
+  profileBackButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  profileBackLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.primary,
+  },
+  profileDetailTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.xl,
+    color: theme.semanticColors.textPrimary,
+  },
   accountActionsLabel: {
     fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.xs,
     color: theme.semanticColors.textMuted,
     textTransform: "uppercase",
     letterSpacing: 0.6,
+  },
+  accountActionsHint: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.textMuted,
   },
   signOutRow: {
     flexDirection: "row",
@@ -1854,6 +1953,40 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.ink[900],
     padding: theme.layout.screenPadding,
     gap: theme.spacing[4],
+  },
+  mediaDetailScreen: {
+    gap: theme.spacing[4],
+    paddingBottom: theme.spacing[6],
+  },
+  mediaDetailHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[3],
+    paddingBottom: theme.spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.semanticColors.borderSoft,
+  },
+  mediaDetailBackButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  mediaDetailBackLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.primary,
+  },
+  mediaDetailSubtitle: {
+    fontFamily: theme.typography.fontFamily.bodyMedium,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.textMuted,
+  },
+  mediaDetailTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size["2xl"],
+    lineHeight: theme.typography.lineHeight["2xl"],
+    color: theme.semanticColors.textPrimary,
   },
   modalHeader: {
     flexDirection: "row",

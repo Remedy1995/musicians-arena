@@ -154,14 +154,12 @@ class GigListSerializer(serializers.ModelSerializer):
 
 class GigDetailSerializer(GigListSerializer):
     organizer_contact = serializers.SerializerMethodField()
-    requirements = serializers.CharField()
     venue_name = serializers.CharField()
     venue_address = serializers.CharField()
     interests = serializers.SerializerMethodField()
 
     class Meta(GigListSerializer.Meta):
         fields = GigListSerializer.Meta.fields + [
-            "requirements",
             "venue_name",
             "venue_address",
             "organizer_contact",
@@ -204,7 +202,6 @@ class GigCreateUpdateSerializer(serializers.ModelSerializer):
             "event_type",
             "title",
             "description",
-            "requirements",
             "visibility",
             "event_date",
             "start_time",

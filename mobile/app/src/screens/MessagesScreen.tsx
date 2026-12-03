@@ -10,10 +10,7 @@ import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { toMessageItem } from "../services/realtime/types";
 import { ConversationCard } from "../components/ConversationCard";
-import { AppModal } from "../components/AppModal";
 import { PageHeader } from "../components/PageHeader";
-import { ModalCloseButton } from "../components/ModalCloseButton";
-import { ModalSurface } from "../components/ModalSurface";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { Screen } from "../components/Screen";
 import { SectionHeader } from "../components/SectionHeader";
@@ -133,6 +130,7 @@ export function MessagesScreen({
 
   return (
     <Screen>
+      {!detailOpen ? <>
       <PageHeader
         title="Messages"
         body={
@@ -172,13 +170,13 @@ export function MessagesScreen({
           {!marketplace.loading && marketplace.conversations.length === 0 ? <Text style={styles.empty}>No conversations yet.</Text> : null}
         </View>
       </View>
+      </> : null}
 
-      <AppModal animationType="slide" visible={detailOpen} onRequestClose={() => setDetailOpen(false)}>
-        <ModalSurface style={styles.modalScreen}>
+      {detailOpen ? (
           <KeyboardAvoidingView
-            style={styles.modalKeyboard}
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
+            style={styles.detailScreen}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
           >
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderContent}>
@@ -198,7 +196,9 @@ export function MessagesScreen({
                 </View>
               </View>
             </View>
-            <ModalCloseButton onPress={() => setDetailOpen(false)} accessibilityLabel="Close conversation" />
+            <Pressable onPress={() => setDetailOpen(false)} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back to conversations">
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
 
           <View style={styles.chatShell}>
@@ -214,8 +214,7 @@ export function MessagesScreen({
             />
           </View>
           </KeyboardAvoidingView>
-        </ModalSurface>
-      </AppModal>
+      ) : null}
     </Screen>
   );
 
@@ -316,6 +315,8 @@ const ConversationThread = memo(function ConversationThread({
       ref={scrollRef}
       style={styles.threadScroll}
       contentContainerStyle={styles.messageList}
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
       onContentSizeChange={() => {
         scrollRef.current?.scrollToEnd({ animated: true });
       }}
@@ -396,6 +397,20 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.body,
     fontSize: theme.typography.size.sm,
     color: theme.semanticColors.textMuted,
+  },
+  detailScreen: {
+    flex: 1,
+    backgroundColor: theme.semanticColors.background,
+  },
+  backButton: {
+    width: 42,
+    height: 42,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
   },
   modalScreen: {
     flex: 1,

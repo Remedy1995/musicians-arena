@@ -31,7 +31,6 @@ type CreateGigPayload = {
   event_type?: string | null;
   title: string;
   description: string;
-  requirements: string;
   visibility: string;
   event_date: string;
   start_time?: string | null;
@@ -133,6 +132,7 @@ export const api = {
   deleteTalentMedia: (token: string, mediaId: string) =>
     apiRequest<void>(`/profiles/talent/me/media/${mediaId}/`, { method: "DELETE", token }),
   gigsPage: (token: string, page = 1) => apiRequest<PageResponse<GigListItem>>(`/gigs/?page=${page}`, { token }),
+  myGigsPage: (token: string, page = 1) => apiRequest<PageResponse<GigListItem>>(`/gigs/mine/?page=${page}`, { token }),
   gigs: async (token: string) => {
     const response = await api.gigsPage(token);
     return response.results;
@@ -190,6 +190,9 @@ export const api = {
   markNotificationRead: (token: string, notificationId: string) =>
     apiRequest(`/notifications/${notificationId}/read/`, { method: "PATCH", token }),
   createGig: (token: string, payload: CreateGigPayload) => apiRequest("/gigs/", { method: "POST", token, body: payload }),
+  updateGig: (token: string, gigId: string, payload: Partial<CreateGigPayload>) =>
+    apiRequest(`/gigs/${gigId}/`, { method: "PATCH", token, body: payload }),
+  deleteGig: (token: string, gigId: string) => apiRequest<void>(`/gigs/${gigId}/`, { method: "DELETE", token }),
   showInterestInGig: (token: string, gigId: string, payload: { note?: string; proposed_amount?: string | null }) =>
     apiRequest(`/gigs/${gigId}/interests/`, { method: "POST", token, body: payload }),
   updateGigInterestStatus: (token: string, interestId: string, payload: { status: "shortlisted" | "invited" | "declined" }) =>

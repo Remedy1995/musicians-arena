@@ -188,6 +188,7 @@ export function BookingsScreen({
 
   return (
     <Screen>
+      {!actionOpen ? <>
       <PageHeader
         title="Bookings"
         body={
@@ -199,10 +200,10 @@ export function BookingsScreen({
         onWorkspacePress={onWorkspacePress}
       />
 
-      {role === "talent" && talentRequestBookings.length === 0 && talentActiveBookings.length === 0 ? (
+      {bookings.length === 0 ? (
         <View style={styles.section}>
-          <SectionHeader title="Bookings" action="0 active" />
-          <Text style={styles.helperText}>No new booking requests. Accepted, confirmed, and completed bookings will appear here.</Text>
+          <Text style={styles.emptyTitle}>No booking activity yet</Text>
+          <Text style={styles.helperText}>Accepted, confirmed, and completed bookings will appear here once a booking is ready.</Text>
         </View>
       ) : <View style={styles.section}>
         {role === "client" ? (
@@ -272,17 +273,17 @@ export function BookingsScreen({
         </View>
       ) : null}
 
-      <AppModal
-        animationType="slide"
-        visible={actionOpen && activeActionForm === null && !historyOpen}
-        onRequestClose={() => setActionOpen(false)}
-      >
-        <ModalSurface style={styles.modalScreen}>
+      </> : null}
+
+      {actionOpen && activeActionForm === null && !historyOpen ? (
+        <View style={styles.detailScreen}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
               {role === "talent" && negotiationCanRespond ? "Booking request" : "Booking actions"}
             </Text>
-            <ModalCloseButton onPress={() => setActionOpen(false)} accessibilityLabel="Close booking actions" />
+            <Pressable onPress={() => setActionOpen(false)} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to bookings">
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
           {selectedBooking ? (
             <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalForm}>
@@ -618,8 +619,8 @@ export function BookingsScreen({
               </View>
             </ScrollView>
           ) : null}
-        </ModalSurface>
-      </AppModal>
+        </View>
+      ) : null}
       <AppModal
         animationType="slide"
         visible={disputeOpen}
@@ -1269,6 +1270,27 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: theme.spacing[3],
+  },
+  emptyTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.lg,
+    color: theme.semanticColors.textPrimary,
+  },
+  detailScreen: {
+    flex: 1,
+    backgroundColor: theme.semanticColors.background,
+    padding: theme.layout.screenPadding,
+    gap: theme.spacing[4],
+  },
+  detailBackButton: {
+    width: 42,
+    height: 42,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
   },
   modalScreen: {
     flex: 1,

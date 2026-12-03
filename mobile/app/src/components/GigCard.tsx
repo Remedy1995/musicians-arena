@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { StyleSheet, Text, View } from "react-native";
 
 import { theme } from "../theme/theme";
@@ -45,17 +46,22 @@ export function GigCard({
         </View>
 
         <View style={styles.metaStack}>
-          <Text style={styles.metaLine} numberOfLines={1}>
-            {venue}
-          </Text>
-          <Text style={styles.metaLine} numberOfLines={1}>
-            {timing}
-          </Text>
+          <View style={styles.metaRow}>
+            <MaterialCommunityIcons name="map-marker-outline" size={17} color={theme.semanticColors.textMuted} />
+            <Text style={styles.metaLine} numberOfLines={1}>{venue}</Text>
+          </View>
+          <View style={styles.metaRow}>
+            <MaterialCommunityIcons name="calendar-clock-outline" size={17} color={theme.semanticColors.textMuted} />
+            <Text style={styles.metaLine} numberOfLines={1}>{timing}</Text>
+          </View>
         </View>
 
         <View style={styles.summaryRow}>
           <View style={styles.budgetBlock}>
-            <Text style={styles.budget}>{budget}</Text>
+            <View style={styles.budgetRow}>
+              <MaterialCommunityIcons name="cash-multiple" size={18} color={theme.semanticColors.primary} />
+              <Text style={styles.budget}>{budget}</Text>
+            </View>
           </View>
           <View style={styles.statusStack}>
             {interestStatusLabel ? (
@@ -144,6 +150,11 @@ const styles = StyleSheet.create({
   metaStack: {
     gap: 2,
   },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
   metaLine: {
     fontFamily: theme.typography.fontFamily.body,
     fontSize: theme.typography.size.sm,
@@ -158,6 +169,11 @@ const styles = StyleSheet.create({
   },
   budgetBlock: {
     flex: 1,
+  },
+  budgetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
   },
   statusStack: {
     alignItems: "flex-end",

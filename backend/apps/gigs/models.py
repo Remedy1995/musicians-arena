@@ -19,7 +19,6 @@ class Gig(TimeStampedUUIDModel):
     event_type = models.ForeignKey("profiles.EventType", null=True, blank=True, on_delete=models.SET_NULL, related_name="gigs")
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
-    requirements = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
     visibility = models.CharField(max_length=20, choices=Visibility.choices, default=Visibility.PUBLIC)
     event_date = models.DateField()

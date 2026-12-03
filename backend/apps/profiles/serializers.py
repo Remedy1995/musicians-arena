@@ -343,6 +343,8 @@ class TalentProfileDetailSerializer(TalentProfileListSerializer):
 
 class TalentProfileUpdateSerializer(serializers.ModelSerializer):
     profile = UserProfileSerializer(source="user.profile")
+    skills = serializers.SerializerMethodField()
+    event_types = serializers.SerializerMethodField()
     skill_category_ids = serializers.PrimaryKeyRelatedField(
         queryset=TalentCategory.objects.all(),
         many=True,
@@ -368,8 +370,31 @@ class TalentProfileUpdateSerializer(serializers.ModelSerializer):
             "fixed_price_max",
             "travel_radius_km",
             "profile",
+            "skills",
+            "event_types",
             "skill_category_ids",
             "event_type_ids",
+        ]
+
+    def get_skills(self, obj):
+        return [
+            {
+                "id": str(skill.category_id),
+                "name": skill.category.name,
+                "slug": skill.category.slug,
+                "skill_level": skill.skill_level,
+            }
+            for skill in obj.skills.select_related("category").all()
+        ]
+
+    def get_event_types(self, obj):
+        return [
+            {
+                "id": str(item.event_type_id),
+                "name": item.event_type.name,
+                "slug": item.event_type.slug,
+            }
+            for item in obj.event_types.select_related("event_type").all()
         ]
 
     def update(self, instance, validated_data):

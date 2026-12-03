@@ -210,7 +210,6 @@ export type GigInterestItem = {
 };
 
 export type GigDetailItem = GigListItem & {
-  requirements: string;
   venue_name: string;
   venue_address: string;
   organizer_contact: ContactDetails | null;

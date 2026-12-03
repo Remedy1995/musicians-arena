@@ -73,6 +73,25 @@ class TalentProfileRecoveryTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, [])
 
+    def test_talent_profile_update_returns_current_categories(self):
+        first = TalentCategory.objects.create(name="Drummer", slug="drummer")
+        second = TalentCategory.objects.create(name="Vocalist", slug="vocalist")
+        TalentProfile.objects.create(user=self.user, primary_category=first)
+
+        response = self.client.patch(
+            "/api/v1/profiles/talent/me/",
+            {
+                "years_of_experience": 4,
+                "primary_category": str(second.id),
+                "skill_category_ids": [str(second.id)],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.data["skills"]], [str(second.id)])
+        self.assertEqual(str(response.data["primary_category"]), str(second.id))
+
 
 class TalentDirectoryFilterTests(TestCase):
     def setUp(self):

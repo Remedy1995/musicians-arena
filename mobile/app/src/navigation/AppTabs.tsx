@@ -100,6 +100,14 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
       setFocusedGigId(gigId);
       setActiveTab("gigs");
     },
+    onOpenBooking: (bookingId: string) => {
+      setFocusedBookingId(bookingId);
+      setActiveTab("bookings");
+    },
+    onOpenConversation: (conversationId: string) => {
+      setFocusedConversationId(conversationId);
+      setActiveTab("messages");
+    },
     marketplace,
   };
   const roleProps = { ...sharedProps, role: role as UserRole };

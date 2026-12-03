@@ -41,7 +41,7 @@ from apps.notifications.services import (
 class GigListCreateView(ScopedWriteThrottleMixin, generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
     queryset = Gig.objects.none()
-    search_fields = ["title", "description", "city", "region", "requirements"]
+    search_fields = ["title", "description", "city", "region"]
     ordering_fields = ["event_date", "created_at", "budget_max"]
     filterset_class = GigFilter
     pagination_class = OptionalMarketplacePagination
@@ -106,6 +106,7 @@ class MyGigListView(generics.ListAPIView):
             raise PermissionDenied("Organizer capability is required to view organizer gigs.")
         return (
             Gig.objects.filter(organizer=self.request.user)
+            .exclude(status=Gig.Status.CANCELLED)
             .select_related("organizer", "organizer__profile", "event_type")
             .prefetch_related("required_categories__category")
             .annotate(interests_count=Count("interests", distinct=True))
@@ -123,8 +124,9 @@ class MyGigListView(generics.ListAPIView):
 @extend_schema_view(
     get=extend_schema(tags=["Gigs"], summary="Retrieve a gig"),
     patch=extend_schema(tags=["Gigs"], summary="Update an organizer gig"),
+    delete=extend_schema(tags=["Gigs"], summary="Cancel an organizer gig"),
 )
-class GigDetailView(ScopedWriteThrottleMixin, generics.RetrieveUpdateAPIView):
+class GigDetailView(ScopedWriteThrottleMixin, generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
     queryset = Gig.objects.none()
     throttle_scope = "gig_write"
@@ -153,10 +155,22 @@ class GigDetailView(ScopedWriteThrottleMixin, generics.RetrieveUpdateAPIView):
         gig = self.get_object()
         if request.user.id != gig.organizer_id:
             raise PermissionDenied("Only the organizer can update this gig.")
+        if gig.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists():
+            raise ValidationError("This gig cannot be edited after a booking has started.")
         serializer = self.get_serializer(gig, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         gig = serializer.save()
         return Response(GigDetailSerializer(gig, context={"request": request}).data)
+
+    def destroy(self, request, *args, **kwargs):
+        gig = self.get_object()
+        if request.user.id != gig.organizer_id:
+            raise PermissionDenied("Only the organizer can cancel this gig.")
+        if gig.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists():
+            raise ValidationError("This gig cannot be deleted after a booking has started.")
+        gig.status = Gig.Status.CANCELLED
+        gig.save(update_fields=["status", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @extend_schema(tags=["Gigs"], summary="Talent shows interest in a public gig")
@@ -174,6 +188,9 @@ class GigInterestCreateView(ScopedWriteThrottleMixin, generics.CreateAPIView):
             id=self.kwargs["gig_id"],
             status=Gig.Status.OPEN,
         )
+
+        if gig.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists():
+            raise ValidationError("This opportunity is already in a booking and is not accepting new interest.")
 
         if GigInterest.objects.filter(gig=gig, talent=request.user).exists():
             raise ValidationError("You have already shown interest in this gig.")
@@ -206,6 +223,9 @@ class GigInterestStatusUpdateView(ScopedWriteThrottleMixin, generics.UpdateAPIVi
         serializer = self.get_serializer(interest, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if interest.status == GigInterest.Status.INVITED and interest.initiated_by != GigInterest.InitiatedBy.ORGANIZER:
+            interest.initiated_by = GigInterest.InitiatedBy.ORGANIZER
+            interest.save(update_fields=["initiated_by", "updated_at"])
         notify_gig_interest_status_changed(interest=interest)
 
         conversation_payload = None
@@ -246,6 +266,8 @@ class GigInvitationCreateView(ScopedWriteThrottleMixin, generics.CreateAPIView):
             organizer=request.user,
             status=Gig.Status.OPEN,
         )
+        if gig.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists():
+            raise ValidationError("This opportunity is already in a booking and cannot accept another invitation.")
         serializer = self.get_serializer(data=request.data, context={"request": request, "gig": gig})
         serializer.is_valid(raise_exception=True)
         interest = serializer.save()
@@ -283,6 +305,8 @@ class GigInvitationResponseView(ScopedWriteThrottleMixin, generics.UpdateAPIView
             raise PermissionDenied("Only the invited talent can respond to this invitation.")
         if interest.status == GigInterest.Status.INVITE_ACCEPTED:
             raise ValidationError("This invitation has already been accepted. Continue with the booking conversation.")
+        if interest.gig.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists():
+            raise ValidationError("This opportunity has moved into booking. Open the booking conversation for the next step.")
         if interest.status != GigInterest.Status.INVITED or interest.initiated_by != GigInterest.InitiatedBy.ORGANIZER:
             raise ValidationError("This invitation is no longer available for a response. Refresh to see the next step.")
         serializer = self.get_serializer(interest, data=request.data, partial=True)

@@ -36,7 +36,6 @@ class GigInvitationFlowTests(TestCase):
             organizer=self.organizer,
             title="Sunday worship service",
             description="Lead keys for the morning service.",
-            requirements="Comfortable with live worship sets.",
             event_date=date(2026, 9, 6),
             start_time=time(8, 0),
             venue_address="Grace Chapel, Accra",
@@ -119,6 +118,41 @@ class GigInvitationFlowTests(TestCase):
         interest.refresh_from_db()
         self.assertEqual(interest.status, GigInterest.Status.INTERESTED)
 
+    @patch("apps.gigs.views.notify_gig_interest_status_changed")
+    @patch("apps.gigs.views.notify_gig_invitation_response")
+    def test_organizer_inviting_existing_interest_allows_talent_response(self, notify_response, notify_status):
+        interest = GigInterest.objects.create(
+            gig=self.gig,
+            talent=self.talent,
+            talent_profile=self.talent.talent_profile,
+            initiated_by=GigInterest.InitiatedBy.TALENT,
+            status=GigInterest.Status.INTERESTED,
+        )
+        self.client.force_authenticate(self.organizer)
+
+        invite_response = self.client.patch(
+            f"/api/v1/gigs/interests/{interest.id}/",
+            {"status": GigInterest.Status.INVITED},
+            format="json",
+        )
+
+        self.assertEqual(invite_response.status_code, 200)
+        interest.refresh_from_db()
+        self.assertEqual(interest.initiated_by, GigInterest.InitiatedBy.ORGANIZER)
+
+        self.client.force_authenticate(self.talent)
+        response = self.client.patch(
+            f"/api/v1/gigs/interests/{interest.id}/response/",
+            {"status": GigInterest.Status.INVITE_ACCEPTED},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        interest.refresh_from_db()
+        self.assertEqual(interest.status, GigInterest.Status.INVITE_ACCEPTED)
+        notify_status.assert_called_once_with(interest=interest)
+        notify_response.assert_called_once_with(interest=interest)
+
     @patch("apps.gigs.views.notify_gig_interest_converted_to_booking")
     def test_conversion_reuses_the_existing_gig_conversation(self, notify_conversion):
         self.client.force_authenticate(self.organizer)
@@ -141,3 +175,61 @@ class GigInvitationFlowTests(TestCase):
         self.assertEqual(Conversation.objects.filter(gig=self.gig).count(), 1)
         self.assertIsNotNone(Conversation.objects.get(id=conversation_id).booking_id)
         notify_conversion.assert_called_once()
+
+    def test_organizer_can_cancel_an_unbooked_gig_without_deleting_history(self):
+        self.client.force_authenticate(self.organizer)
+
+        response = self.client.delete(f"/api/v1/gigs/{self.gig.id}/")
+
+        self.assertEqual(response.status_code, 204)
+        self.gig.refresh_from_db()
+        self.assertEqual(self.gig.status, Gig.Status.CANCELLED)
+
+    def test_organizer_cannot_cancel_a_gig_with_an_active_booking(self):
+        self.client.force_authenticate(self.organizer)
+        interest = GigInterest.objects.create(
+            gig=self.gig,
+            talent=self.talent,
+            talent_profile=self.talent.talent_profile,
+            initiated_by=GigInterest.InitiatedBy.ORGANIZER,
+            status=GigInterest.Status.INVITED,
+        )
+        self.client.post(
+            f"/api/v1/gigs/interests/{interest.id}/convert-to-booking/",
+            {"quoted_amount": "500.00", "deposit_amount": "200.00", "balance_amount": "300.00"},
+            format="json",
+        )
+
+        response = self.client.delete(f"/api/v1/gigs/{self.gig.id}/")
+
+        self.assertEqual(response.status_code, 400)
+        self.gig.refresh_from_db()
+        self.assertEqual(self.gig.status, Gig.Status.OPEN)
+
+    @patch("apps.gigs.views.notify_gig_interest_converted_to_booking")
+    def test_talent_cannot_respond_to_an_invitation_after_booking_started(self, notify_conversion):
+        interest = GigInterest.objects.create(
+            gig=self.gig,
+            talent=self.talent,
+            talent_profile=self.talent.talent_profile,
+            initiated_by=GigInterest.InitiatedBy.ORGANIZER,
+            status=GigInterest.Status.INVITED,
+        )
+        self.client.force_authenticate(self.organizer)
+        conversion = self.client.post(
+            f"/api/v1/gigs/interests/{interest.id}/convert-to-booking/",
+            {"quoted_amount": "500.00", "deposit_amount": "200.00", "balance_amount": "300.00"},
+            format="json",
+        )
+        self.assertEqual(conversion.status_code, 201)
+        notify_conversion.assert_called_once()
+
+        self.client.force_authenticate(self.talent)
+        response = self.client.patch(
+            f"/api/v1/gigs/interests/{interest.id}/response/",
+            {"status": GigInterest.Status.INVITE_ACCEPTED},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("moved into booking", str(response.data))

@@ -28,10 +28,12 @@ type DiscoveryScreenProps = {
   onNavigateTab: (tab: "discover" | "gigs" | "messages" | "bookings" | "profile") => void;
   onWorkspacePress?: () => void;
   onOpenGig?: (gigId: string) => void;
+  onOpenBooking?: (bookingId: string) => void;
+  onOpenConversation?: (conversationId: string) => void;
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
 
-export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWorkspacePress, onOpenGig, marketplace }: DiscoveryScreenProps) {
+export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWorkspacePress, onOpenGig, onOpenBooking, onOpenConversation, marketplace }: DiscoveryScreenProps) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -116,7 +118,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
           featuredTitle: "Recommended talents",
           gigsTitle: "",
           heroStats: [
-            { value: `${marketplace.gigs.length}`, label: "open gigs" },
+            { value: `${marketplace.myGigs.length}`, label: "your gigs" },
             { value: `${marketplace.bookings.length}`, label: "active hires" },
           ],
           heroCta: "Manage opportunity gigs",
@@ -144,7 +146,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
         role={role}
         currentUser={currentUser}
         token={token}
-        availableGigs={marketplace.gigs.filter((gig) => gig.organizer_id === currentUser.id && gig.status === "open" && gig.is_available !== false)}
+        availableGigs={marketplace.myGigs.filter((gig) => gig.status === "open" && gig.is_available !== false)}
         loading={talentDetailLoading}
         error={talentDetailError}
         onInvitationSent={() => void marketplace.refresh()}
@@ -320,13 +322,23 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
                 key={notification.id}
                 onPress={() => {
                   void (async () => {
-                    if (notification.read_at) return;
                     try {
-                      await api.markNotificationRead(token, notification.id);
-                      marketplace.markNotificationReadLocal(notification.id);
+                      if (!notification.read_at) {
+                        await api.markNotificationRead(token, notification.id);
+                        marketplace.markNotificationReadLocal(notification.id);
+                      }
                     } catch (caught) {
                       setNotificationError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to mark notification as read.");
+                      return;
                     }
+                    const payload = notification.payload_json;
+                    const gigId = typeof payload.gig_id === "string" ? payload.gig_id : null;
+                    const bookingId = typeof payload.booking_id === "string" ? payload.booking_id : null;
+                    const conversationId = typeof payload.conversation_id === "string" ? payload.conversation_id : null;
+                    setInboxOpen(false);
+                    if (bookingId) onOpenBooking?.(bookingId);
+                    else if (conversationId) onOpenConversation?.(conversationId);
+                    else if (gigId) onOpenGig?.(gigId);
                   })();
                 }}
               >

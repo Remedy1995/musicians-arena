@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 import { UserRole } from "../AppShell";
 import { DateTimeField } from "../components/DateTimeField";
 import { AppModal } from "../components/AppModal";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
-import { GigDetailItem, GigInterestItem, TalentListItem, UserSummary } from "../services/api/types";
+import { GigDetailItem, GigInterestItem, GigListItem, TalentListItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { GigCard } from "../components/GigCard";
@@ -14,25 +15,12 @@ import { PageHeader } from "../components/PageHeader";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { Screen } from "../components/Screen";
-import { SelectField } from "../components/SelectField";
 import { SectionHeader } from "../components/SectionHeader";
 import { SecondaryButton } from "../components/SecondaryButton";
 import { TextField } from "../components/TextField";
 import { ModalCloseButton } from "../components/ModalCloseButton";
 import { ModalSurface } from "../components/ModalSurface";
 import { theme } from "../theme/theme";
-
-const regionOptions = [
-  "Greater Accra",
-  "Ashanti",
-  "Central",
-  "Eastern",
-  "Northern",
-  "Western",
-  "Volta",
-  "Bono",
-  "Other region / state / province",
-].map((label) => ({ label, value: label }));
 
 type GigsScreenProps = {
   role: UserRole;
@@ -53,6 +41,9 @@ type GigsScreenProps = {
 
 export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGigId, setFocusedGigId, onWorkspacePress, setFocusedConversationId, setFocusedBookingId }: GigsScreenProps) {
   const [composerOpen, setComposerOpen] = useState(false);
+  const [editingGigId, setEditingGigId] = useState<string | null>(null);
+  const [deleteGigTarget, setDeleteGigTarget] = useState<GigListItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [interestOpen, setInterestOpen] = useState(false);
   const [organizerGigOpen, setOrganizerGigOpen] = useState(false);
   const [selectedGigId, setSelectedGigId] = useState<string | null>(null);
@@ -79,7 +70,6 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
   const [form, setForm] = useState({
     title: "",
     description: "",
-    requirements: "",
     eventDate: "",
     startTime: "",
     endTime: "",
@@ -99,15 +89,18 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
   const defaultEventType = marketplace.eventTypes[0]?.id ?? null;
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const selectedGig = useMemo(
-    () => marketplace.gigs.find((item) => item.id === selectedGigId) ?? null,
-    [marketplace.gigs, selectedGigId],
+    () =>
+      [...marketplace.gigs, ...marketplace.myGigs].find((item) => item.id === selectedGigId) ??
+      (gigDetail?.id === selectedGigId ? gigDetail : null),
+    [gigDetail, marketplace.gigs, marketplace.myGigs, selectedGigId],
   );
   const talentResponseLocked = role === "talent" && Boolean(selectedGig?.my_interest_status || selectedGig?.is_available === false);
   const renderedGigs = useMemo(() => {
-    const scoped = marketplace.gigs.filter((gig) => (role === "client" ? gig.organizer_id === marketplace.me?.id : true));
+    const scoped = role === "client" ? marketplace.myGigs : marketplace.gigs;
     const unique = new Map(scoped.map((gig) => [gig.id, gig]));
     return Array.from(unique.values());
-  }, [marketplace.gigs, marketplace.me?.id, role]);
+  }, [marketplace.gigs, marketplace.myGigs, role]);
+  const openGigCount = renderedGigs.filter((gig) => gig.status === "open" && gig.is_available).length;
   const viewedTalentProfile = useMemo<TalentListItem | null>(() => {
     if (!profileTarget) return null;
     return marketplace.talents.find((talent) => talent.user_id === profileTarget.talent_id) ?? null;
@@ -115,18 +108,22 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
 
   useEffect(() => {
     if (!focusedGigId) return;
-    const gig = marketplace.gigs.find((item) => item.id === focusedGigId);
-    if (gig) {
-      setSelectedGigId(gig.id);
+    const gig = [...marketplace.gigs, ...marketplace.myGigs].find((item) => item.id === focusedGigId);
+    setSelectedGigId(focusedGigId);
+    if (role === "client") {
+      void openOrganizerGig(focusedGigId);
+    } else {
+      setGigDetail(null);
       setInterestError(null);
       setInterestForm({
-        note: gig.my_interest_status ? "Your interest has already been submitted for this gig." : "",
+        note: gig?.my_interest_status ? "Your interest has already been submitted for this gig." : "",
         proposedAmount: "",
       });
       setInterestOpen(true);
+      void api.gigDetail(token, focusedGigId).then(setGigDetail).catch(() => setGigDetail(null));
     }
     setFocusedGigId(null);
-  }, [focusedGigId, marketplace.gigs, setFocusedGigId]);
+  }, [focusedGigId, marketplace.gigs, marketplace.myGigs, role, setFocusedGigId, token]);
 
   function getInterestStatusLabel(status: string | null | undefined) {
     switch (status) {
@@ -217,6 +214,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
 
   return (
     <Screen>
+      {!interestOpen && !organizerGigOpen ? <>
       <PageHeader
         title={role === "client" ? "My gigs" : "Available gigs"}
         body={
@@ -261,48 +259,61 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
       <View style={styles.section}>
         <SectionHeader
           title={role === "client" ? "Posted opportunities" : "Recommended gigs"}
-          action={role === "client" ? `${renderedGigs.length} open` : undefined}
+          action={role === "client" ? `${openGigCount} open` : undefined}
         />
         <View style={styles.list}>
           {renderedGigs.map((gig) => (
-            <Pressable
-              key={gig.id}
-              onPress={() => {
-                if (role === "talent") {
-                  setSelectedGigId(gig.id);
-                  setGigDetail(null);
-                  void api.gigDetail(token, gig.id).then(setGigDetail).catch(() => setGigDetail(null));
-                  setInterestError(null);
-                  setInterestForm({
-                    note: gig.my_interest_status ? "Your interest has already been submitted for this gig." : "",
-                    proposedAmount: "",
-                  });
-                  setInterestOpen(true);
-                } else if (role === "client" && gig.organizer_id === marketplace.me?.id) {
-                  void openOrganizerGig(gig.id);
-                }
-              }}
-            >
-              <GigCard
-                title={gig.title}
-                venue={[gig.city, gig.region].filter(Boolean).join(", ")}
-                timing={gig.start_time ? `${gig.event_date} at ${gig.start_time.slice(0, 5)}` : gig.event_date}
-                budget={gig.budget_min && gig.budget_max ? `${gig.currency_code} ${Number(gig.budget_min).toLocaleString()} - ${Number(gig.budget_max).toLocaleString()}` : "Budget open"}
-                urgency={gig.is_urgent ? "Urgent" : gig.availability_label}
-                roles={gig.required_categories.map((item) => item.name)}
-                applicantCount={role === "client" ? gig.interests_count : 0}
-                interestStatusLabel={role === "talent" ? getInterestStatusLabel(gig.my_interest_status) : null}
-                metaLabel={
-                  role === "client"
-                    ? `${gig.interests_count} ${gig.interests_count === 1 ? "talent has" : "talents have"} shown interest. Tap to review.`
-                    : gig.is_available === false
-                      ? gig.availability_label
-                      : gig.my_interest_status
-                      ? "This gig already has your response on record."
-                      : "Tap to review details and show interest."
-                }
-              />
-            </Pressable>
+            <View key={gig.id} style={styles.gigListItem}>
+              <Pressable
+                onPress={() => {
+                  if (role === "talent") {
+                    setSelectedGigId(gig.id);
+                    setGigDetail(null);
+                    void api.gigDetail(token, gig.id).then(setGigDetail).catch(() => setGigDetail(null));
+                    setInterestError(null);
+                    setInterestForm({
+                      note: gig.my_interest_status ? "Your interest has already been submitted for this gig." : "",
+                      proposedAmount: "",
+                    });
+                    setInterestOpen(true);
+                  } else {
+                    void openOrganizerGig(gig.id);
+                  }
+                }}
+              >
+                <GigCard
+                  title={gig.title}
+                  venue={[gig.city, gig.region].filter(Boolean).join(", ")}
+                  timing={gig.start_time ? `${gig.event_date} at ${gig.start_time.slice(0, 5)}` : gig.event_date}
+                  budget={gig.budget_min && gig.budget_max ? `${gig.currency_code} ${Number(gig.budget_min).toLocaleString()} - ${Number(gig.budget_max).toLocaleString()}` : "Budget open"}
+                  urgency={gig.is_urgent ? "Urgent" : gig.availability_label}
+                  roles={gig.required_categories.map((item) => item.name)}
+                  applicantCount={role === "client" ? gig.interests_count : 0}
+                  interestStatusLabel={role === "talent" ? getInterestStatusLabel(gig.my_interest_status) : null}
+                  metaLabel={
+                    role === "client"
+                      ? `${gig.interests_count} ${gig.interests_count === 1 ? "talent has" : "talents have"} shown interest. Tap to review.`
+                      : gig.is_available === false
+                        ? gig.availability_label
+                        : gig.my_interest_status
+                        ? "This gig already has your response on record."
+                        : "Tap to review details and show interest."
+                  }
+                />
+              </Pressable>
+              {role === "client" ? (
+                <View style={styles.gigActions}>
+                  <Pressable onPress={() => void openEditGig(gig)} style={styles.gigActionButton} accessibilityRole="button">
+                    <MaterialCommunityIcons name="pencil-outline" size={16} color={theme.semanticColors.primary} />
+                    <Text style={styles.gigActionLabel}>Edit</Text>
+                  </Pressable>
+                  <Pressable onPress={() => void openDeleteGig(gig.id)} style={[styles.gigActionButton, styles.gigDeleteButton]} accessibilityRole="button">
+                    <MaterialCommunityIcons name="trash-can-outline" size={16} color={theme.colors.ember[600]} />
+                    <Text style={[styles.gigActionLabel, styles.gigDeleteLabel]}>Delete</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
           ))}
           {!marketplace.loading && role === "client" && renderedGigs.length === 0 ? (
             <Text style={styles.helperSubtext}>Your gigs will appear here after you publish them.</Text>
@@ -312,7 +323,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
               Open gigs will appear here once organizers publish them. Some bookings may still require talent categories on your profile before you can submit interest.
             </Text>
           ) : null}
-          {marketplace.gigsNextPage ? (
+          {role === "talent" && marketplace.gigsNextPage ? (
             <SecondaryButton
               label="Load more opportunities"
               onPress={() => {
@@ -320,9 +331,13 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
               }}
             />
           ) : null}
+          {role === "client" && marketplace.myGigsNextPage ? (
+            <SecondaryButton label="Load more opportunities" onPress={() => void marketplace.loadMoreMyGigs()} />
+          ) : null}
           {marketplace.error ? <Text style={styles.error}>{marketplace.error}</Text> : null}
         </View>
       </View>
+      </> : null}
 
       <AppModal animationType="slide" visible={composerOpen} onRequestClose={() => setComposerOpen(false)}>
         <ModalSurface style={styles.modalScreen}>
@@ -330,7 +345,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleGroup}>
               <View style={styles.modalAccentBar} />
-              <Text style={styles.modalTitle}>Create a gig</Text>
+              <Text style={styles.modalTitle}>{editingGigId ? "Edit gig" : "Create a gig"}</Text>
             </View>
             <ModalCloseButton onPress={() => setComposerOpen(false)} accessibilityLabel="Close gig creation" />
           </View>
@@ -341,14 +356,6 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
           >
             <TextField label="Title" value={form.title} onChangeText={(value) => setForm((current) => ({ ...current, title: value }))} />
             <TextField label="Description" value={form.description} onChangeText={(value) => setForm((current) => ({ ...current, description: value }))} multiline />
-            <TextField
-              label="What should the talent bring?"
-              value={form.requirements}
-              onChangeText={(value) => setForm((current) => ({ ...current, requirements: value }))}
-              placeholder="Example: bring your own keyboard and arrive 30 minutes early"
-              helperText="Share the practical details that help a talent decide if this is a good fit."
-              multiline
-            />
             <View style={styles.fieldGroupCard}>
               <Text style={styles.fieldGroupLabel}>Event timing</Text>
               <DateTimeField
@@ -358,55 +365,26 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                 onChange={(value) => setForm((current) => ({ ...current, eventDate: value }))}
                 helperText="Pick the date for the program or event."
               />
-              <DateTimeField
-                label="Start time"
-                mode="time"
-                value={form.startTime}
-                onChange={(value) => setForm((current) => ({ ...current, startTime: value }))}
-                helperText="Required"
-              />
-              <DateTimeField
-                label="End time"
-                mode="time"
-                value={form.endTime}
-                onChange={(value) => setForm((current) => ({ ...current, endTime: value }))}
-                helperText="Optional, but recommended."
-              />
+              <View style={styles.timeRow}>
+                <View style={styles.timeField}>
+                  <DateTimeField label="Start time" mode="time" value={form.startTime} onChange={(value) => setForm((current) => ({ ...current, startTime: value }))} helperText="Required" />
+                </View>
+                <View style={styles.timeField}>
+                  <DateTimeField label="End time" mode="time" value={form.endTime} onChange={(value) => setForm((current) => ({ ...current, endTime: value }))} helperText="Optional" />
+                </View>
+              </View>
             </View>
             <View style={styles.fieldGroupCard}>
               <Text style={styles.fieldGroupLabel}>Venue details</Text>
               <TextField label="City / Town" value={form.city} onChangeText={(value) => setForm((current) => ({ ...current, city: value }))} />
-              <SelectField
-                label="Region / State / Province"
-                value={form.region}
-                placeholder="Choose a region, state, or province"
-                options={regionOptions}
-                onChange={(value) => setForm((current) => ({ ...current, region: value }))}
-                helperText="Choose Other if your location is outside the listed regions."
-              />
-              {form.region === "Other region / state / province" ? (
-                <TextField
-                  label="Your region / state / province"
-                  value={form.customRegion}
-                  onChangeText={(value) => setForm((current) => ({ ...current, customRegion: value }))}
-                  placeholder="Type your location"
-                />
-              ) : null}
+              <TextField label="Region / State / Province" value={form.region} onChangeText={(value) => setForm((current) => ({ ...current, region: value }))} placeholder="Type a region, state, or province" />
               <TextField label="Venue name" value={form.venueName} onChangeText={(value) => setForm((current) => ({ ...current, venueName: value }))} />
               <TextField
                 label="Venue address"
                 value={form.venueAddress}
                 onChangeText={(value) => setForm((current) => ({ ...current, venueAddress: value }))}
-                placeholder="Search or paste the full venue address"
-                helperText="Use Google Maps to confirm the address, then paste the result here."
+                placeholder="Enter the full venue address"
                 multiline
-              />
-              <SecondaryButton
-                label="Find venue in Google Maps"
-                onPress={() => {
-                  const query = [form.venueName, form.city, form.region].filter(Boolean).join(", ");
-                  void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query || "venue")}`);
-                }}
               />
             </View>
             <View style={styles.fieldGroupCard}>
@@ -450,17 +428,16 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             </View>
             {submitError ? <Text style={styles.error}>{submitError}</Text> : null}
             <PrimaryButton
-              label={submitting ? "Creating..." : "Publish gig"}
+              label={submitting ? (editingGigId ? "Saving..." : "Creating...") : editingGigId ? "Save changes" : "Publish gig"}
               onPress={() => {
                 void (async () => {
                   setSubmitting(true);
                   setSubmitError(null);
                   try {
-                    await api.createGig(token, {
+                    const payload = {
                       event_type: defaultEventType,
                       title: form.title,
                       description: form.description,
-                      requirements: form.requirements,
                       visibility: "public",
                       event_date: form.eventDate,
                       start_time: form.startTime,
@@ -468,19 +445,24 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       venue_name: form.venueName,
                       venue_address: form.venueAddress,
                       city: form.city,
-                      region: form.region === "Other region / state / province" ? form.customRegion : form.region,
+                      region: form.region,
                       budget_min: form.budgetMin || null,
                       budget_max: form.budgetMax || null,
                       currency_code: "GHS",
                       is_urgent: false,
                       required_category_ids: selectedCategoryIds,
-                    });
+                    };
+                    if (editingGigId) {
+                      await api.updateGig(token, editingGigId, payload);
+                    } else {
+                      await api.createGig(token, payload);
+                    }
                     await marketplace.refresh();
                     setComposerOpen(false);
+                    setEditingGigId(null);
                     setForm({
                       title: "",
                       description: "",
-                      requirements: "",
                       eventDate: "",
                       startTime: "",
                       endTime: "",
@@ -507,15 +489,69 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
         </ModalSurface>
       </AppModal>
 
-      <AppModal animationType="slide" visible={interestOpen} onRequestClose={() => setInterestOpen(false)}>
-        <ModalSurface style={styles.modalScreen}>
+      <AppModal
+        transparent
+        animationType="fade"
+        visible={Boolean(deleteGigTarget)}
+        onRequestClose={() => {
+          setDeleteGigTarget(null);
+          setDeleteError(null);
+        }}
+      >
+        <ModalSurface style={styles.confirmOverlay}>
+          <View style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>Delete this gig?</Text>
+            <Text style={styles.confirmBody}>
+              {deleteGigTarget ? `“${deleteGigTarget.title}” will no longer be available to talents.` : ""}
+            </Text>
+            {deleteError ? <Text style={styles.error}>{deleteError}</Text> : null}
+            <View style={styles.confirmActions}>
+              <View style={styles.confirmActionItem}>
+                <SecondaryButton
+                  label="Cancel"
+                  onPress={() => {
+                    setDeleteGigTarget(null);
+                    setDeleteError(null);
+                  }}
+                />
+              </View>
+              <View style={styles.confirmActionItem}>
+                <PrimaryButton
+                  label={submitting ? "Deleting..." : "Delete"}
+                  disabled={submitting}
+                  onPress={() => {
+                    if (!deleteGigTarget) return;
+                    void (async () => {
+                      setSubmitting(true);
+                      try {
+                        await api.deleteGig(token, deleteGigTarget.id);
+                        setDeleteGigTarget(null);
+                        await marketplace.refresh();
+                      } catch (caught) {
+                        setDeleteError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to delete this gig.");
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    })();
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        </ModalSurface>
+      </AppModal>
+
+      {interestOpen ? (
+        <View style={styles.detailScreen}>
           <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleGroup}>
               <View style={styles.modalAccentBar} />
               <Text style={styles.modalTitle}>{talentResponseLocked ? "Gig details" : "Show interest"}</Text>
             </View>
-            <ModalCloseButton onPress={() => setInterestOpen(false)} accessibilityLabel="Close gig details" />
+            <Pressable onPress={() => setInterestOpen(false)} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to gigs">
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalForm} keyboardShouldPersistTaps="handled">
             {selectedGig ? (
@@ -591,8 +627,10 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                     <Text style={styles.talentStatusBody}>
                       {selectedGig.is_available === false && !selectedGig.my_interest_status
                         ? "This opportunity has moved into a booking and is no longer accepting new interest. Check your bookings or messages for the next step."
+                        : selectedGig.my_interest_status === "invited" && selectedGig.is_available === false
+                          ? "This opportunity has moved into booking. Open your bookings or messages for the next step."
                         : selectedGig.my_interest_status === "invited"
-                        ? "The organizer invited you to this opportunity. Accept it to continue toward booking, or decline if you are unavailable."
+                          ? "The organizer invited you to this opportunity. Accept it to continue toward booking, or decline if you are unavailable."
                         : selectedGig.my_interest_status === "invite_accepted"
                           ? "Invitation accepted. The organizer can now prepare the booking. Keep the conversation open for the next step."
                         : selectedGig.my_interest_status === "shortlisted"
@@ -601,7 +639,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                             ? "The organizer has closed this application for the current gig."
                             : "Your interest has been submitted and is awaiting organizer review."}
                     </Text>
-                    {selectedGig.my_interest_status === "invited" ? (
+                    {selectedGig.my_interest_status === "invited" && selectedGig.is_available !== false ? (
                       <View style={styles.invitationResponseRow}>
                         <Pressable
                           disabled={invitationResponding}
@@ -685,21 +723,19 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             <View style={styles.formBottomSpacer} />
           </ScrollView>
           </KeyboardAvoidingView>
-        </ModalSurface>
-      </AppModal>
+        </View>
+      ) : null}
 
-      <AppModal
-        animationType="slide"
-        visible={organizerGigOpen && !selectedInterest && !decisionTarget && !profileTarget}
-        onRequestClose={() => setOrganizerGigOpen(false)}
-      >
-        <ModalSurface style={styles.modalScreen}>
+      {organizerGigOpen && !selectedInterest && !decisionTarget && !profileTarget ? (
+        <View style={styles.detailScreen}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleGroup}>
               <View style={styles.modalAccentBar} />
               <Text style={styles.modalTitle}>Gig applicants</Text>
             </View>
-            <ModalCloseButton onPress={() => setOrganizerGigOpen(false)} accessibilityLabel="Close gig applicants" />
+            <Pressable onPress={() => setOrganizerGigOpen(false)} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to gigs">
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
           {gigDetail ? (
             <ScrollView contentContainerStyle={styles.modalForm}>
@@ -831,8 +867,8 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
           ) : (
             <Text style={styles.helperSubtext}>Loading gig details...</Text>
           )}
-        </ModalSurface>
-      </AppModal>
+        </View>
+      ) : null}
 
       <AppModal
         animationType="fade"
@@ -955,27 +991,24 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
         </ModalSurface>
       </AppModal>
 
-      <AppModal
-        animationType="slide"
-        visible={Boolean(profileTarget)}
-        onRequestClose={() => {
-          setProfileTarget(null);
-          setOrganizerGigOpen(true);
-        }}
-      >
-        <ModalSurface style={styles.modalScreen}>
+      {profileTarget ? (
+        <View style={styles.detailScreen}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleGroup}>
               <View style={styles.modalAccentBar} />
               <Text style={styles.modalTitle}>Talent profile</Text>
             </View>
-            <ModalCloseButton
+            <Pressable
               onPress={() => {
                 setProfileTarget(null);
                 setOrganizerGigOpen(true);
               }}
-              accessibilityLabel="Close talent profile"
-            />
+              style={styles.detailBackButton}
+              accessibilityRole="button"
+              accessibilityLabel="Back to applicants"
+            >
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
           <ScrollView contentContainerStyle={styles.modalForm}>
             {viewedTalentProfile ? (
@@ -1027,10 +1060,47 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
               <Text style={styles.helperSubtext}>Talent profile details are not available yet.</Text>
             )}
           </ScrollView>
-        </ModalSurface>
-      </AppModal>
+        </View>
+      ) : null}
     </Screen>
   );
+
+  async function openEditGig(gig: GigListItem) {
+    setSubmitError(null);
+    setSubmitting(true);
+    try {
+      const detail = await api.gigDetail(token, gig.id);
+      setEditingGigId(detail.id);
+      setForm({
+        title: detail.title,
+        description: detail.description,
+        eventDate: detail.event_date,
+        startTime: detail.start_time?.slice(0, 5) || "",
+        endTime: detail.end_time?.slice(0, 5) || "",
+        city: detail.city,
+        region: detail.region,
+        customRegion: "",
+        venueName: detail.venue_name,
+        venueAddress: detail.venue_address,
+        budgetMin: detail.budget_min || "",
+        budgetMax: detail.budget_max || "",
+      });
+      setSelectedCategoryIds(detail.required_categories.map((category) => category.id));
+      setComposerOpen(true);
+    } catch (caught) {
+      setSubmitError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to load this gig for editing.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function openDeleteGig(gigId: string) {
+    const gig = renderedGigs.find((item) => item.id === gigId);
+    if (gig) {
+      setDeleteError(null);
+      setDeleteGigTarget(gig);
+    }
+  }
 
   async function openOrganizerGig(gigId: string) {
     setOrganizerGigOpen(true);
@@ -1166,12 +1236,59 @@ const styles = StyleSheet.create({
   list: {
     gap: theme.spacing[2],
   },
+  gigListItem: {
+    gap: theme.spacing[2],
+  },
+  gigActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: theme.spacing[2],
+  },
+  gigActionButton: {
+    minHeight: 36,
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: theme.radius.pill,
+    borderWidth: 1,
+    borderColor: theme.colors.teal[300],
+    backgroundColor: theme.semanticColors.infoSoft,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+  },
+  gigActionLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.primary,
+  },
+  gigDeleteButton: {
+    borderColor: theme.colors.ember[300],
+    backgroundColor: theme.semanticColors.dangerSoft,
+  },
+  gigDeleteLabel: {
+    color: theme.colors.ember[600],
+  },
   modalScreen: {
     flex: 1,
     backgroundColor: theme.semanticColors.background,
     paddingHorizontal: theme.layout.screenPadding,
     paddingTop: theme.spacing[4],
     gap: theme.spacing[4],
+  },
+  detailScreen: {
+    flex: 1,
+    backgroundColor: theme.semanticColors.background,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.spacing[4],
+  },
+  detailBackButton: {
+    width: 40,
+    height: 40,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
   },
   modalKeyboard: {
     flex: 1,
@@ -1247,6 +1364,13 @@ const styles = StyleSheet.create({
     gap: theme.spacing[3],
   },
   budgetField: {
+    flex: 1,
+  },
+  timeRow: {
+    flexDirection: "row",
+    gap: theme.spacing[3],
+  },
+  timeField: {
     flex: 1,
   },
   formBottomSpacer: {
@@ -1519,21 +1643,21 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.spacing[3],
     paddingVertical: 6,
-    backgroundColor: theme.semanticColors.successSoft,
+    backgroundColor: theme.semanticColors.surfaceMuted,
     borderWidth: 1,
-    borderColor: theme.colors.verdant[300],
+    borderColor: theme.semanticColors.borderSoft,
   },
   talentGigUrgencyPillUrgent: {
-    backgroundColor: theme.semanticColors.dangerSoft,
-    borderColor: theme.colors.ember[300],
+    backgroundColor: theme.semanticColors.warningSoft,
+    borderColor: theme.colors.gold[300],
   },
   talentGigUrgencyLabel: {
     fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.xs,
-    color: theme.colors.verdant[600],
+    color: theme.semanticColors.textSecondary,
   },
   talentGigUrgencyLabelUrgent: {
-    color: theme.colors.ember[600],
+    color: theme.colors.gold[600],
   },
   talentGigFactsRow: {
     flexDirection: "row",
@@ -1549,7 +1673,7 @@ const styles = StyleSheet.create({
   talentGigFactCardFull: {
     borderRadius: theme.radius.lg,
     padding: theme.spacing[4],
-    backgroundColor: theme.semanticColors.dangerSoft,
+    backgroundColor: theme.semanticColors.surfaceMuted,
     gap: theme.spacing[1],
   },
   talentGigFactLabel: {
@@ -1626,15 +1750,15 @@ const styles = StyleSheet.create({
   talentStatusCard: {
     borderRadius: theme.radius.lg,
     padding: theme.spacing[4],
-    backgroundColor: theme.semanticColors.dangerSoft,
+    backgroundColor: theme.semanticColors.infoSoft,
     borderWidth: 1,
-    borderColor: theme.colors.ember[300],
+    borderColor: theme.colors.teal[300],
     gap: theme.spacing[2],
   },
   talentStatusLabel: {
     fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.xs,
-    color: theme.colors.ember[600],
+    color: theme.semanticColors.primary,
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
@@ -1710,7 +1834,11 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textSecondary,
   },
   confirmActions: {
+    flexDirection: "row",
     gap: theme.spacing[3],
+  },
+  confirmActionItem: {
+    flex: 1,
   },
   profilePreviewCard: {
     borderRadius: theme.radius.xl,
