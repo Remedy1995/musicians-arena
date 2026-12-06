@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 from apps.common.models import TimeStampedUUIDModel
 
@@ -67,6 +68,13 @@ class GigInterest(TimeStampedUUIDModel):
 
     class Meta:
         unique_together = ("gig", "talent")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["gig"],
+                condition=Q(status="invite_accepted"),
+                name="unique_accepted_invitation_per_gig",
+            )
+        ]
 
     def __str__(self):
         return f"{self.gig_id}:{self.talent_id}:{self.status}"

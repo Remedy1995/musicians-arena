@@ -134,7 +134,7 @@ class GigListSerializer(serializers.ModelSerializer):
     def get_is_available(self, obj):
         if obj.status != Gig.Status.OPEN:
             return False
-        return not self._has_active_booking(obj)
+        return not self._has_active_booking(obj) and not self._has_accepted_invitation(obj)
 
     @extend_schema_field(OpenApiTypes.STR)
     def get_availability_label(self, obj):
@@ -142,6 +142,8 @@ class GigListSerializer(serializers.ModelSerializer):
             return "Open"
         if self._has_active_booking(obj):
             return "Booking in progress"
+        if self._has_accepted_invitation(obj):
+            return "Talent ready for booking"
         return obj.get_status_display()
 
     @staticmethod
@@ -150,6 +152,13 @@ class GigListSerializer(serializers.ModelSerializer):
         if annotated is not None:
             return annotated
         return obj.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists()
+
+    @staticmethod
+    def _has_accepted_invitation(obj):
+        annotated = getattr(obj, "has_accepted_invitation", None)
+        if annotated is not None:
+            return annotated
+        return obj.interests.filter(status=GigInterest.Status.INVITE_ACCEPTED).exists()
 
 
 class GigDetailSerializer(GigListSerializer):
@@ -289,6 +298,10 @@ class GigInvitationCreateSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         gig = self.context["gig"]
+        if gig.interests.filter(status=GigInterest.Status.INVITE_ACCEPTED).exists():
+            raise serializers.ValidationError(
+                "This opportunity already has an accepted invitation and cannot accept another invitation."
+            )
         existing = GigInterest.objects.filter(gig=gig, talent=attrs["talent_id"]).first()
         if existing and existing.status in {
             GigInterest.Status.INVITED,
@@ -357,6 +370,15 @@ class GigInterestConversionSerializer(serializers.Serializer):
         interest = self.context["interest"]
         if interest.status == GigInterest.Status.DECLINED:
             raise serializers.ValidationError("Declined interests cannot be converted into bookings.")
+        if interest.status != GigInterest.Status.INVITE_ACCEPTED:
+            raise serializers.ValidationError(
+                "The talent must accept the invitation before you can create a booking offer."
+            )
+        if GigInterest.objects.filter(
+            gig=interest.gig,
+            status=GigInterest.Status.INVITE_ACCEPTED,
+        ).exclude(pk=interest.pk).exists():
+            raise serializers.ValidationError("This opportunity already has an accepted invitation.")
         existing_booking = interest.gig.bookings.filter(talent=interest.talent).exclude(
             status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]
         ).first()
