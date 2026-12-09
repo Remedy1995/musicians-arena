@@ -228,7 +228,7 @@ class BookingPaymentCreateView(APIView):
     def post(self, request, booking_id):
         if not settings.PAYMENT_ALLOW_MANUAL_RECORDING or request.user.role != "admin":
             return Response(
-                {"detail": "Manual payment recording is disabled. Complete payment through Paystack."},
+                {"detail": "Manual payment recording is disabled. Complete payment through secure checkout."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         booking = _get_booking_for_user(request.user, booking_id)
@@ -268,7 +268,6 @@ class PaystackInitializeView(APIView):
             "payment_type": payment.payment_type,
             "amount": payment.amount,
             "currency_code": payment.currency_code,
-            "provider": payment.provider,
             "provider_reference": payment.provider_reference,
             "authorization_url": checkout.get("authorization_url", ""),
             "access_code": checkout.get("access_code", ""),
@@ -295,7 +294,7 @@ class PaystackVerifyView(APIView):
             provider_reference=serializer.validated_data["reference"],
         ).first()
         if not payment:
-            return Response({"detail": "Paystack payment reference was not found for this booking."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Payment reference was not found for this booking."}, status=status.HTTP_404_NOT_FOUND)
         if request.user.id != payment.payer_id:
             raise PermissionDenied("Only the payment organizer can verify this checkout.")
         try:

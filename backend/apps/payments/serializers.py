@@ -23,7 +23,6 @@ class PaymentSerializer(serializers.ModelSerializer):
             "payment_type",
             "amount",
             "currency_code",
-            "provider",
             "provider_reference",
             "status",
             "fund_state",
@@ -156,7 +155,6 @@ class PaystackCheckoutSerializer(serializers.Serializer):
     payment_type = serializers.CharField()
     amount = serializers.DecimalField(max_digits=12, decimal_places=2)
     currency_code = serializers.CharField()
-    provider = serializers.CharField()
     provider_reference = serializers.CharField()
     authorization_url = serializers.URLField()
     access_code = serializers.CharField()

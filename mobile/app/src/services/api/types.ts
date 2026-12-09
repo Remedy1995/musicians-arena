@@ -289,7 +289,6 @@ export type PaymentItem = {
   payment_type: string;
   amount: string;
   currency_code: string;
-  provider: string;
   provider_reference: string;
   status: string;
   fund_state: string;
@@ -390,7 +389,6 @@ export type PaystackCheckout = {
   payment_type: "deposit" | "balance" | "full";
   amount: string;
   currency_code: string;
-  provider: "paystack";
   provider_reference: string;
   authorization_url: string;
   access_code: string;

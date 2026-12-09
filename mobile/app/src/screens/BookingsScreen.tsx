@@ -423,13 +423,13 @@ export function BookingsScreen({
                           Talent payout: {formatMoney(selectedBooking.currency_code, paymentSummary.payouts[0].net_amount)}
                         </Text>
                         <Text style={styles.paymentHint}>
-                          Payout status: {formatStatusLabel(paymentSummary.payouts[0].status)}. Your wallet updates after Paystack confirms the transfer.
+                          Payout status: {formatStatusLabel(paymentSummary.payouts[0].status)}. Your wallet updates after the payment service confirms the transfer.
                         </Text>
                       </>
                     ) : (
                       <>
                         <Text style={styles.paymentLine}>Estimated talent payout: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_payout_amount)}</Text>
-                        <Text style={styles.paymentHint}>The estimate becomes payable after the event, organizer completion confirmation, and successful Paystack transfer.</Text>
+                        <Text style={styles.paymentHint}>The estimate becomes payable after the event, organizer completion confirmation, and successful payment settlement.</Text>
                       </>
                     )}
                   </>
@@ -440,7 +440,7 @@ export function BookingsScreen({
                 <View style={styles.paymentActionsCard}>
                   <Text style={styles.sectionMiniTitle}>Payment and completion</Text>
                   <Text style={styles.helperText}>
-                    Pay securely through Paystack. After the service is delivered and the event has ended, confirm completion here so the talent payout can be released.
+                    Pay securely through Musician's Arena. After the service is delivered and the event has ended, confirm completion here so the talent payout can be released.
                   </Text>
                   {loadingPaymentSummary ? <Text style={styles.paymentHint}>Checking available payment actions...</Text> : null}
                   {!loadingPaymentSummary && paymentSummary?.can_pay_deposit ? (
@@ -471,10 +471,10 @@ export function BookingsScreen({
                         <Text style={styles.checkoutPendingTitle}>Checkout started</Text>
                       </View>
                       <Text style={styles.checkoutPendingBody}>
-                        Complete the {paystackCheckout.paymentType} payment in Paystack, then return here to verify it.
+                        Complete the {paystackCheckout.paymentType} payment in secure checkout, then return here to verify it.
                       </Text>
                       <SecondaryButton
-                        label="Open Paystack again"
+                        label="Open secure checkout again"
                         onPress={() => {
                           void Linking.openURL(paystackCheckout.authorizationUrl);
                         }}
@@ -1069,7 +1069,7 @@ async function handleCounteroffer() {
       });
       await Linking.openURL(checkout.authorization_url);
     } catch (caught) {
-      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to open Paystack checkout.");
+      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to open secure checkout.");
     } finally {
       setSubmitting(false);
     }
@@ -1085,7 +1085,7 @@ async function handleCounteroffer() {
       setPaystackCheckout(null);
       await marketplace.refresh();
     } catch (caught) {
-      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to verify Paystack payment.");
+      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to verify payment.");
     } finally {
       setSubmitting(false);
     }

@@ -1,3 +1,5 @@
+import io
+import urllib.error
 from decimal import Decimal
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -5,7 +7,7 @@ from types import SimpleNamespace
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from rest_framework.test import APIClient
 
 from apps.accounts.models import UserCapability
@@ -21,6 +23,8 @@ from apps.payments.services import (
     initialize_paystack_payment,
     execute_paystack_payout,
     execute_paystack_refund,
+    _paystack_request,
+    PaystackError,
     process_paystack_transfer_webhook,
     process_paystack_refund_webhook,
     retry_recipient_pending_payouts,
@@ -46,6 +50,36 @@ class WalletSummaryViewTests(TestCase):
         self.assertEqual(response.data["balance_available"], "0")
         self.assertEqual(response.data["funds_held"], "0")
         self.assertEqual(response.data["transactions"], [])
+
+
+class PaymentRequestTests(TestCase):
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_example")
+    @patch("apps.payments.services.urllib.request.urlopen")
+    def test_payment_requests_use_api_safe_headers(self, urlopen):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"status": true, "data": {"balance": 0}}'
+        urlopen.return_value = response
+
+        self.assertEqual(_paystack_request("GET", "/balance"), {"balance": 0})
+
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("User-agent"), "MusiciansArena/1.0 (+https://musicianz.site)")
+        self.assertEqual(request.get_header("Accept"), "application/json")
+
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_example")
+    @patch("apps.payments.services.urllib.request.urlopen")
+    def test_http_rejection_is_not_reported_as_connectivity_failure(self, urlopen):
+        urlopen.side_effect = urllib.error.HTTPError(
+            url="https://api.paystack.co/balance",
+            code=403,
+            msg="Forbidden",
+            hdrs=None,
+            fp=io.BytesIO(b"error code: 1010\n"),
+        )
+
+        with self.assertRaisesMessage(PaystackError, "The payment service rejected the request."):
+            _paystack_request("GET", "/balance")
 
 
 class PayoutRecipientViewTests(TestCase):

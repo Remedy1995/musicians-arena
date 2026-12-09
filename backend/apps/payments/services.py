@@ -165,7 +165,7 @@ def list_paystack_payout_providers(recipient_type):
     )
     data = _paystack_request("GET", f"/bank?{query}")
     if not isinstance(data, list):
-        raise PaystackError("Paystack returned an invalid payout provider list.")
+        raise PaystackError("The payment service returned an invalid payout provider list.")
 
     providers = []
     for provider in data:
@@ -190,7 +190,7 @@ def resolve_paystack_payout_provider(*, recipient_type, provider_id):
 
 def create_paystack_transfer_recipient(*, user, recipient_type, display_name, account_number, provider_id):
     if not settings.PAYSTACK_TRANSFERS_ENABLED:
-        raise PaystackError("Paystack transfers are not enabled for this environment.")
+        raise PaystackError("Payout transfers are not enabled for this environment.")
     if recipient_type not in {
         PayoutRecipient.RecipientType.MOBILE_MONEY,
         PayoutRecipient.RecipientType.GHIPSS,
@@ -210,7 +210,7 @@ def create_paystack_transfer_recipient(*, user, recipient_type, display_name, ac
     data = _paystack_request("POST", "/transferrecipient", payload)
     recipient_code = data.get("recipient_code")
     if not recipient_code:
-        raise PaystackError("Paystack did not return a payout recipient code.")
+        raise PaystackError("The payment service did not return a payout recipient code.")
 
     recipient, _ = PayoutRecipient.objects.update_or_create(
         user=user,
@@ -258,13 +258,13 @@ def retry_recipient_pending_payouts(*, user):
 
 def paystack_amount_subunit(amount, currency_code):
     if currency_code != settings.PAYSTACK_CURRENCY:
-        raise PaystackError(f"Paystack payments currently support {settings.PAYSTACK_CURRENCY} bookings only.")
+        raise PaystackError(f"Secure checkout currently supports {settings.PAYSTACK_CURRENCY} bookings only.")
     return int((money(amount) * 100).to_integral_value())
 
 
 def _paystack_request(method, path, payload=None):
     if not settings.PAYSTACK_SECRET_KEY:
-        raise PaystackError("Paystack is not configured. Add PAYSTACK_SECRET_KEY to the backend environment.")
+        raise PaystackError("Secure checkout is not configured. Please contact support.")
 
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(
@@ -275,16 +275,19 @@ def _paystack_request(method, path, payload=None):
             "Authorization": f"Bearer {settings.PAYSTACK_SECRET_KEY}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "User-Agent": "MusiciansArena/1.0 (+https://musicianz.site)",
         },
     )
     try:
         with urllib.request.urlopen(request, timeout=settings.PAYSTACK_REQUEST_TIMEOUT_SECONDS) as response:
             response_body = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise PaystackError("Paystack could not be reached. Please try again.") from exc
+    except urllib.error.HTTPError as exc:
+        raise PaystackError("The payment service rejected the request. Please try again.") from exc
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise PaystackError("The payment service is temporarily unavailable. Please try again.") from exc
 
     if not response_body.get("status"):
-        raise PaystackError(response_body.get("message") or "Paystack rejected the transaction.")
+        raise PaystackError("The payment service rejected the transaction. Please try again.")
     return response_body.get("data") or {}
 
 
@@ -304,7 +307,7 @@ def payment_target_for_type(*, booking: Booking, payment_type):
             raise PaystackError("Full payments are not available for this booking state.")
         amount = max(quoted_amount - totals["total_paid"], Decimal("0.00"))
     else:
-        raise PaystackError("This payment type is not supported by Paystack checkout.")
+        raise PaystackError("This payment type is not supported by secure checkout.")
 
     if amount <= 0:
         raise PaystackError("There is no outstanding amount for this payment milestone.")
@@ -378,13 +381,13 @@ def initialize_paystack_payment(*, booking: Booking, payer, payment_type):
 def finalize_paystack_payment(*, payment: Payment, paystack_data):
     reference = paystack_data.get("reference")
     if reference != payment.provider_reference:
-        raise PaystackError("Paystack reference does not match this payment.")
+        raise PaystackError("The payment reference does not match this booking.")
 
     expected_amount = paystack_amount_subunit(payment.amount, payment.currency_code)
     if int(paystack_data.get("amount") or 0) != expected_amount:
-        raise PaystackError("Paystack amount does not match the booking amount.")
+        raise PaystackError("The payment amount does not match the booking amount.")
     if (paystack_data.get("currency") or payment.currency_code).upper() != payment.currency_code.upper():
-        raise PaystackError("Paystack currency does not match the booking currency.")
+        raise PaystackError("The payment currency does not match the booking currency.")
 
     payment.metadata_json = {
         **payment.metadata_json,
@@ -402,8 +405,8 @@ def finalize_paystack_payment(*, payment: Payment, paystack_data):
         payment.status = Payment.Status.FAILED if paystack_status in terminal_failure_statuses else Payment.Status.PROCESSING
         payment.save(update_fields=["status", "metadata_json", "updated_at"])
         if payment.status == Payment.Status.PROCESSING:
-            raise PaystackError("Paystack is still processing this payment. Try verification again shortly.")
-        raise PaystackError("Paystack has not marked this transaction as successful.")
+            raise PaystackError("This payment is still processing. Try verification again shortly.")
+        raise PaystackError("This payment has not been marked as successful.")
 
     payment.status = Payment.Status.SUCCESSFUL
     payment.fund_state = Payment.FundState.HELD
@@ -992,11 +995,11 @@ def next_step_for_booking(booking: Booking, *, user):
     if booking.payment_policy_json.get("settlement_requires_manual_allocation"):
         return "Support must allocate the refund and compensation before funds can move."
     if booking.status == Booking.Status.AWAITING_DEPOSIT:
-        return "Organizer should pay the deposit. Paystack will hold the funds in the merchant balance."
+        return "Organizer should pay the deposit. The payment service will secure the funds until the booking progresses."
     if booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS} and not totals["is_fully_funded"]:
         return "Organizer should pay the remaining balance before the programme starts."
     if booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS} and totals["is_fully_funded"]:
-        return "Funds are fully held in Paystack. After the event ends, organizer should confirm completion."
+        return "Funds are secured. After the event ends, organizer should confirm completion."
     if booking.status == Booking.Status.COMPLETED:
         return "Completion has been confirmed. Talent payout is pending provider transfer."
     if booking.status == Booking.Status.DISPUTED:
