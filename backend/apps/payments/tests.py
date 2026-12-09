@@ -8,6 +8,7 @@ from django.utils import timezone
 from unittest.mock import patch
 from rest_framework.test import APIClient
 
+from apps.accounts.models import UserCapability
 from apps.bookings.models import Booking
 from apps.bookings.serializers import BookingActionSerializer
 from apps.payments.models import Payment, Payout, PayoutRecipient, Refund
@@ -22,6 +23,7 @@ from apps.payments.services import (
     execute_paystack_refund,
     process_paystack_transfer_webhook,
     process_paystack_refund_webhook,
+    retry_recipient_pending_payouts,
     verify_paystack_payment,
 )
 
@@ -44,6 +46,74 @@ class WalletSummaryViewTests(TestCase):
         self.assertEqual(response.data["balance_available"], "0")
         self.assertEqual(response.data["funds_held"], "0")
         self.assertEqual(response.data["transactions"], [])
+
+
+class PayoutRecipientViewTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="payout_user",
+            email="payout@example.com",
+            phone="233200000003",
+            password="Password123",
+        )
+        UserCapability.objects.create(user=self.user, capability=UserCapability.Capability.TALENT)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.services._paystack_request")
+    def test_provider_catalog_returns_names_without_provider_codes(self, paystack_request):
+        paystack_request.return_value = [
+            {"id": 66, "name": "MTN Mobile Money", "code": "MTN"},
+        ]
+
+        response = self.client.get("/api/v1/payments/payout-providers/?recipient_type=mobile_money")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [{"id": "66", "name": "MTN Mobile Money"}])
+        self.assertNotIn("code", response.data[0])
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.services._paystack_request")
+    def test_recipient_resolves_provider_code_on_the_backend(self, paystack_request):
+        paystack_request.side_effect = [
+            [{"id": 66, "name": "MTN Mobile Money", "code": "MTN"}],
+            {"recipient_code": "RCP_test"},
+        ]
+
+        response = self.client.post(
+            "/api/v1/payments/payout-recipient/",
+            {
+                "recipient_type": "mobile_money",
+                "display_name": "Talent",
+                "account_number": "0551234987",
+                "provider_id": "66",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["provider_id"], "66")
+        self.assertEqual(response.data["provider_name"], "MTN Mobile Money")
+        self.assertNotIn("bank_code", response.data)
+        self.assertEqual(paystack_request.call_args_list[1].args[2]["bank_code"], "MTN")
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    def test_raw_provider_code_is_rejected(self):
+        response = self.client.post(
+            "/api/v1/payments/payout-recipient/",
+            {
+                "recipient_type": "mobile_money",
+                "display_name": "Talent",
+                "account_number": "0551234987",
+                "provider_id": "66",
+                "bank_code": "MTN",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("managed by the platform", str(response.data))
 
 
 class BookingPaymentPolicyTests(TestCase):
@@ -134,6 +204,28 @@ class BookingPaymentPolicyTests(TestCase):
             2,
         )
 
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.tasks.execute_payout_task.delay")
+    def test_configuring_a_recipient_retries_a_missing_recipient_payout(self, enqueue_payout):
+        booking = self.make_booking()
+        payout = Payout.objects.create(
+            booking=booking,
+            payee=self.talent_user,
+            gross_amount=Decimal("100.00"),
+            commission_amount=Decimal("10.00"),
+            net_amount=Decimal("90.00"),
+            status=Payout.Status.FAILED,
+            payout_method=Payout.PayoutMethod.MOBILE_MONEY,
+            metadata_json={"last_error": "Talent has not configured an active payout recipient."},
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            retry_recipient_pending_payouts(user=self.talent_user)
+
+        payout.refresh_from_db()
+        self.assertEqual(payout.status, Payout.Status.PENDING)
+        enqueue_payout.assert_called_once_with(str(payout.id))
+
     def test_completion_is_not_available_before_event_end(self):
         booking = self.make_booking()
         create_successful_held_payment(
@@ -163,6 +255,31 @@ class BookingPaymentPolicyTests(TestCase):
             data={"action": "complete"},
             context={"request": SimpleNamespace(user=self.client_user), "booking": booking},
         )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_in_progress_booking_can_be_completed_after_event_end(self):
+        booking = self.make_booking()
+        booking.status = Booking.Status.IN_PROGRESS
+        booking.event_date = timezone.localdate() - timedelta(days=1)
+        booking.save(update_fields=["status", "event_date", "updated_at"])
+        create_successful_held_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.DEPOSIT,
+            amount=Decimal("40.00"),
+        )
+        create_successful_held_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.BALANCE,
+            amount=Decimal("60.00"),
+        )
+
+        serializer = BookingActionSerializer(
+            data={"action": "complete"},
+            context={"request": SimpleNamespace(user=self.client_user), "booking": booking},
+        )
+
         self.assertTrue(serializer.is_valid(), serializer.errors)
 
     def test_late_client_cancellation_compensates_talent_from_deposit(self):

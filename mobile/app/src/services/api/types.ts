@@ -323,11 +323,17 @@ export type PayoutRecipient = {
   recipient_type: "mobile_money" | "ghipss";
   display_name: string;
   masked_account: string;
-  bank_code: string;
+  provider_id: string;
+  provider_name: string;
   currency_code: string;
   status: "active" | "inactive";
   created_at: string;
   updated_at: string;
+};
+
+export type PayoutProviderOption = {
+  id: string;
+  name: string;
 };
 
 export type RefundItem = {

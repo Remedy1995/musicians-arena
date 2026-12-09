@@ -14,6 +14,7 @@ type TextFieldProps = {
   secureTextEntry?: boolean;
   editable?: boolean;
   leftAccessory?: ReactNode;
+  leftAccessoryWidth?: number;
   rightAccessory?: ReactNode;
 };
 
@@ -28,6 +29,7 @@ export function TextField({
   secureTextEntry = false,
   editable = true,
   leftAccessory,
+  leftAccessoryWidth,
   rightAccessory,
 }: TextFieldProps) {
   const [isFocused, setIsFocused] = useState(false);
@@ -47,6 +49,7 @@ export function TextField({
           style={[
             styles.input,
             leftAccessory ? styles.inputWithLeftAccessory : undefined,
+            leftAccessoryWidth ? { paddingLeft: leftAccessoryWidth } : undefined,
             rightAccessory ? styles.inputWithAccessory : undefined,
             multiline ? styles.inputMultiline : undefined,
             isFocused ? styles.inputFocused : undefined,

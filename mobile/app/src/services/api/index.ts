@@ -14,6 +14,7 @@ import {
   NotificationUnreadCount,
   PushDevice,
   PayoutItem,
+  PayoutProviderOption,
   PayoutRecipient,
   ReviewItem,
   TalentCategory,
@@ -113,7 +114,7 @@ export const api = {
     const response = await api.talentsPage(search, skillCategory);
     return response.results;
   },
-  talentDetail: (talentId: string) => apiRequest<TalentDetailItem>(`/profiles/talents/${talentId}/`),
+  talentDetail: (talentId: string, token?: string) => apiRequest<TalentDetailItem>(`/profiles/talents/${talentId}/`, { token }),
   talentMedia: (token: string) => apiRequest<TalentMediaItem[]>("/profiles/talent/me/media/", { token }),
   createTalentMedia: (token: string, payload: FormData) =>
     apiRequest<TalentMediaItem>("/profiles/talent/me/media/", { method: "POST", token, body: payload, isMultipart: true }),
@@ -139,10 +140,13 @@ export const api = {
   },
   gigDetail: (token: string, gigId: string) => apiRequest<GigDetailItem>(`/gigs/${gigId}/`, { token }),
   bookings: (token: string) => apiRequest<BookingItem[]>("/bookings/", { token }),
+  bookingDetail: (token: string, bookingId: string) => apiRequest<BookingItem>(`/bookings/${bookingId}/`, { token }),
   bookingPaymentSummary: (token: string, bookingId: string) =>
     apiRequest<BookingPaymentSummary>(`/payments/bookings/${bookingId}/summary/`, { token }),
   payouts: (token: string) => apiRequest<PayoutItem[]>("/payments/payouts/", { token }),
   wallet: (token: string) => apiRequest<WalletSummary>("/payments/wallet/", { token }),
+  payoutProviders: (token: string, recipientType: "mobile_money" | "ghipss") =>
+    apiRequest<PayoutProviderOption[]>(`/payments/payout-providers/?recipient_type=${recipientType}`, { token }),
   payoutRecipient: (token: string) => apiRequest<PayoutRecipient | null>("/payments/payout-recipient/", { token }),
   savePayoutRecipient: (
     token: string,
@@ -150,7 +154,7 @@ export const api = {
       recipient_type: "mobile_money" | "ghipss";
       display_name: string;
       account_number: string;
-      bank_code?: string;
+      provider_id: string;
     },
   ) => apiRequest<PayoutRecipient>("/payments/payout-recipient/", { method: "POST", token, body: payload }),
   recordBookingPayment: (

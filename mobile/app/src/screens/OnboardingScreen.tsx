@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
-import { ImageBackground, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Screen } from "../components/Screen";
 import { theme } from "../theme/theme";
@@ -15,17 +15,13 @@ export function OnboardingScreen({ onContinue }: OnboardingScreenProps) {
     <Screen contentContainerStyle={styles.content} innerStyle={styles.inner}>
       <StatusBar style="dark" />
 
-      <ImageBackground
-        source={require("../../assets/onboarding-stage.jpg")}
-        style={styles.hero}
-        imageStyle={styles.heroImage}
-        accessibilityLabel="A live music audience under warm stage lights"
-      >
+      <View style={styles.hero}>
         <LinearGradient
-          colors={["rgba(12,16,20,0.78)", "rgba(12,16,20,0.08)", "rgba(12,16,20,0.92)"]}
+          colors={[theme.colors.ink[950], theme.colors.brand[950], theme.colors.ink[950]]}
           locations={[0, 0.42, 1]}
           style={StyleSheet.absoluteFill}
         />
+        <View pointerEvents="none" style={styles.heroAura} />
 
         <View style={styles.brandRow}>
           <View style={styles.brandMark}>
@@ -47,7 +43,7 @@ export function OnboardingScreen({ onContinue }: OnboardingScreenProps) {
             Discover trusted talent, find meaningful gigs, and manage every booking in one focused place.
           </Text>
         </View>
-      </ImageBackground>
+      </View>
 
       <View style={styles.actionArea}>
         <View style={styles.roleStrip}>
@@ -112,8 +108,16 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.ink[900],
     ...theme.shadows.floating,
   },
-  heroImage: {
-    borderRadius: 32,
+  heroAura: {
+    position: "absolute",
+    top: -124,
+    right: -96,
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    borderWidth: 1,
+    borderColor: "rgba(232,209,141,0.28)",
+    backgroundColor: "rgba(43,147,139,0.18)",
   },
   brandRow: {
     flexDirection: "row",

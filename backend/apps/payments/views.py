@@ -15,6 +15,7 @@ from apps.payments.serializers import (
     BookingPaymentSummarySerializer,
     PaymentSerializer,
     PayoutRecipientCreateSerializer,
+    PayoutProviderSerializer,
     PayoutRecipientSerializer,
     PayoutSerializer,
     RecordPaymentSerializer,
@@ -26,7 +27,9 @@ from apps.payments.serializers import (
 from apps.payments.services import (
     PaystackError,
     initialize_paystack_payment,
+    list_paystack_payout_providers,
     process_paystack_webhook,
+    retry_recipient_pending_payouts,
     verify_paystack_payment,
     verify_paystack_signature,
 )
@@ -89,7 +92,34 @@ class PayoutRecipientView(APIView):
             recipient = serializer.save()
         except PaystackError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        retry_recipient_pending_payouts(user=request.user)
         return Response(PayoutRecipientSerializer(recipient).data, status=status.HTTP_200_OK)
+
+
+@extend_schema(tags=["Payments"], summary="List backend-managed Ghana payout providers")
+class PayoutProviderListView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        recipient_type = request.query_params.get("recipient_type", "")
+        if recipient_type not in {
+            PayoutRecipient.RecipientType.MOBILE_MONEY,
+            PayoutRecipient.RecipientType.GHIPSS,
+        }:
+            return Response(
+                {"detail": "Choose mobile_money or ghipss as the payout recipient type."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not settings.PAYSTACK_TRANSFERS_ENABLED:
+            return Response(
+                {"detail": "Payout providers are not enabled for this environment."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        try:
+            providers = list_paystack_payout_providers(recipient_type)
+        except PaystackError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(PayoutProviderSerializer(providers, many=True).data, status=status.HTTP_200_OK)
 
 
 @extend_schema(tags=["Payments"], summary="Get the current user's wallet summary")

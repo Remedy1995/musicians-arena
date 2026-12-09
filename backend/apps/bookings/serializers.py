@@ -215,8 +215,8 @@ class BookingActionSerializer(serializers.Serializer):
             if not payment_totals(booking)["deposit_is_paid"]:
                 raise serializers.ValidationError("The deposit must be paid before this booking can be confirmed.")
         elif action == "complete":
-            if booking.status != Booking.Status.CONFIRMED:
-                raise serializers.ValidationError("Only confirmed bookings can be completed.")
+            if booking.status not in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS}:
+                raise serializers.ValidationError("Only confirmed or in-progress bookings can be completed.")
             if not payment_totals(booking)["is_fully_funded"]:
                 raise serializers.ValidationError("The remaining balance must be paid before completion can be confirmed.")
             if timezone.now() < event_end_at(booking):

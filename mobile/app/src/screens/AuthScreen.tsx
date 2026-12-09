@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { ActivityIndicator, ImageBackground, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AuthMode } from "../AppShell";
 import { ApiError } from "../services/api/client";
@@ -11,7 +11,7 @@ import { PrimaryButton } from "../components/PrimaryButton";
 import { Screen } from "../components/Screen";
 import { TextField } from "../components/TextField";
 import { theme } from "../theme/theme";
-import { CountryPicker } from "react-native-country-picker-modal";
+import CountryPicker from "react-native-country-picker-modal";
 import type { CountryCode } from "react-native-country-picker-modal";
 
 type AuthScreenProps = {
@@ -129,18 +129,13 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
 
   return (
     <Screen contentContainerStyle={styles.screenContent} innerStyle={styles.screenInner}>
-      <ImageBackground
-        source={require("../../assets/onboarding-stage.jpg")}
-        style={styles.brandStage}
-        imageStyle={styles.brandStageImage}
-        accessibilityLabel="A live music audience under warm stage lights"
-      >
-        <View style={styles.imageOverlay} />
+      <View style={styles.brandStage}>
         <LinearGradient
-          colors={[theme.colors.transparent, theme.colors.ink[950]]}
-          locations={[0.22, 1]}
+          colors={[theme.colors.ink[950], theme.colors.brand[950], theme.colors.ink[950]]}
+          locations={[0, 0.52, 1]}
           style={StyleSheet.absoluteFill}
         />
+        <View pointerEvents="none" style={styles.brandStageAura} />
         <View style={styles.brandHeader}>
           <View style={styles.brandIdentity}>
             <View style={styles.brandMark}>
@@ -164,7 +159,7 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
               : "Create one account for every way you work—on stage or behind the event."}
           </Text>
         </View>
-      </ImageBackground>
+      </View>
 
       <View style={styles.authCard}>
         <View style={styles.modeSwitch}>
@@ -231,20 +226,28 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
                   setForm((current) => ({ ...current, phone: value.replace(/[^0-9]/g, "") }));
                 }}
                 keyboardType="phone-pad"
+                leftAccessoryWidth={176}
                 leftAccessory={
                   <View style={styles.countryCodeButton} accessibilityLabel="Choose country code">
                     <CountryPicker
                       countryCode={phoneCountry}
                       withFilter
                       withFlagButton
-                      withCallingCodeButton
-                      withCallingCode
+                      withCallingCode={false}
+                      theme={{
+                        itemHeight: 56,
+                        desktopBreakpoint: 1,
+                        dialogMaxWidth: 420,
+                        dialogMaxHeight: 640,
+                        dialogBorderRadius: theme.radius.xl,
+                      }}
                       onSelect={(country) => {
                         setPhoneCountry(country.cca2);
                         setPhoneCountryCode(country.callingCode[0] ? `+${country.callingCode[0]}` : "+233");
                       }}
                       containerButtonStyle={styles.countryPickerButton}
                     />
+                    <Text style={styles.countryCodeLabel}>{phoneCountryCode}</Text>
                   </View>
                 }
               />
@@ -341,12 +344,16 @@ const styles = StyleSheet.create({
     borderColor: theme.semanticColors.borderOnDark,
     ...theme.shadows.floating,
   },
-  brandStageImage: {
-    borderRadius: theme.radius.xl,
-  },
-  imageOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: theme.semanticColors.overlay,
+  brandStageAura: {
+    position: "absolute",
+    top: -108,
+    right: -92,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    borderWidth: 1,
+    borderColor: "rgba(232,209,141,0.28)",
+    backgroundColor: "rgba(43,147,139,0.18)",
   },
   brandHeader: {
     flexDirection: "row",
@@ -464,16 +471,19 @@ const styles = StyleSheet.create({
     gap: theme.spacing[3],
   },
   countryCodeButton: {
+    width: 160,
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    gap: theme.spacing[2],
   },
   countryPickerButton: {
-    minWidth: 64,
+    width: 56,
     flexDirection: "row",
     alignItems: "center",
   },
   countryCodeLabel: {
+    width: 72,
+    flexShrink: 0,
     fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.xs,
     color: theme.semanticColors.textSecondary,

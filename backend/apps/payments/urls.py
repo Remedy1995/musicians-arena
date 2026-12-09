@@ -8,6 +8,7 @@ from apps.payments.views import (
     PaystackWebhookView,
     PaymentListView,
     PayoutListView,
+    PayoutProviderListView,
     PayoutRecipientView,
     WalletSummaryView,
 )
@@ -16,6 +17,7 @@ from apps.payments.views import (
 urlpatterns = [
     path("", PaymentListView.as_view(), name="payment-list"),
     path("payouts/", PayoutListView.as_view(), name="payout-list"),
+    path("payout-providers/", PayoutProviderListView.as_view(), name="payout-provider-list"),
     path("payout-recipient/", PayoutRecipientView.as_view(), name="payout-recipient"),
     path("wallet/", WalletSummaryView.as_view(), name="wallet-summary"),
     path("bookings/<uuid:booking_id>/summary/", BookingPaymentSummaryView.as_view(), name="booking-payment-summary"),

@@ -1,10 +1,12 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { StyleSheet, Text, View } from "react-native";
+import { ReactNode } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { theme } from "../theme/theme";
 import { StatusBadge } from "./StatusBadge";
 
 type GigCardProps = {
+  onPress?: () => void;
   title: string;
   venue: string;
   timing: string;
@@ -14,9 +16,11 @@ type GigCardProps = {
   metaLabel?: string;
   applicantCount?: number;
   interestStatusLabel?: string | null;
+  footer?: ReactNode;
 };
 
 export function GigCard({
+  onPress,
   title,
   venue,
   timing,
@@ -26,12 +30,13 @@ export function GigCard({
   metaLabel,
   applicantCount = 0,
   interestStatusLabel,
+  footer,
 }: GigCardProps) {
   const interestStatusPalette = getInterestStatusPalette(interestStatusLabel);
 
   return (
     <View style={styles.card}>
-      <View style={styles.cardContent}>
+      <Pressable onPress={onPress} disabled={!onPress} style={styles.cardContent} accessibilityRole={onPress ? "button" : undefined}>
         <View style={styles.header}>
           <View style={styles.headerText}>
             <View style={styles.kickerRow}>
@@ -95,7 +100,8 @@ export function GigCard({
           ))}
         </View>
         <Text style={styles.footer}>{metaLabel || "Tap to view applicants or show interest."}</Text>
-      </View>
+      </Pressable>
+      {footer ? <View style={styles.cardFooter}>{footer}</View> : null}
     </View>
   );
 }
@@ -231,6 +237,13 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
     lineHeight: theme.typography.lineHeight.xs,
     color: theme.semanticColors.textMuted,
+  },
+  cardFooter: {
+    paddingTop: theme.spacing[2],
+    paddingHorizontal: theme.spacing[4],
+    paddingBottom: theme.spacing[4],
+    borderTopWidth: 1,
+    borderTopColor: theme.semanticColors.borderSoft,
   },
 });
 

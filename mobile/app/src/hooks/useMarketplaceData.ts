@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiConfig } from "../config/api";
 import { api } from "../services/api";
@@ -21,6 +21,8 @@ type MarketplaceDataState = {
   talents: TalentListItem[];
   gigs: GigListItem[];
   myGigs: GigListItem[];
+  gigsCount: number;
+  myGigsCount: number;
   bookings: BookingItem[];
   conversations: ConversationItem[];
   notifications: NotificationItem[];
@@ -38,6 +40,8 @@ const initialState: MarketplaceDataState = {
   talents: [],
   gigs: [],
   myGigs: [],
+  gigsCount: 0,
+  myGigsCount: 0,
   bookings: [],
   conversations: [],
   notifications: [],
@@ -53,8 +57,12 @@ const initialState: MarketplaceDataState = {
 export function useMarketplaceData(token: string) {
   const [data, setData] = useState<MarketplaceDataState>(initialState);
   const [loading, setLoading] = useState(true);
+  const [loadingMoreGigs, setLoadingMoreGigs] = useState(false);
+  const [loadingMoreMyGigs, setLoadingMoreMyGigs] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notificationSocketConnected, setNotificationSocketConnected] = useState(false);
+  const loadingMoreGigsRef = useRef(false);
+  const loadingMoreMyGigsRef = useRef(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -84,6 +92,8 @@ export function useMarketplaceData(token: string) {
         talents: talentsResult?.status === "fulfilled" ? talentsResult.value : current.talents,
         gigs: gigsResult?.status === "fulfilled" ? gigsResult.value.results : current.gigs,
         myGigs: myGigsResult?.status === "fulfilled" ? myGigsResult.value.results : current.myGigs,
+        gigsCount: gigsResult?.status === "fulfilled" ? gigsResult.value.count : current.gigsCount,
+        myGigsCount: myGigsResult?.status === "fulfilled" ? myGigsResult.value.count : current.myGigsCount,
         gigsNextPage:
           gigsResult?.status === "fulfilled" && gigsResult.value.next
             ? 2
@@ -237,28 +247,48 @@ export function useMarketplaceData(token: string) {
   }, []);
 
   const loadMoreGigs = useCallback(async () => {
-    if (!data.gigsNextPage) return;
-    const response = await api.gigsPage(token, data.gigsNextPage);
-    setData((current) => ({
-      ...current,
-      gigs: [...current.gigs, ...response.results.filter((item) => !current.gigs.some((existing) => existing.id === item.id))],
-      gigsNextPage: response.next ? (current.gigsNextPage ?? 1) + 1 : null,
-    }));
+    if (!data.gigsNextPage || loadingMoreGigsRef.current) return;
+    loadingMoreGigsRef.current = true;
+    setLoadingMoreGigs(true);
+    try {
+      const response = await api.gigsPage(token, data.gigsNextPage);
+      setData((current) => ({
+        ...current,
+        gigs: [...current.gigs, ...response.results.filter((item) => !current.gigs.some((existing) => existing.id === item.id))],
+        gigsNextPage: response.next ? (current.gigsNextPage ?? 1) + 1 : null,
+      }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load more gigs.");
+    } finally {
+      loadingMoreGigsRef.current = false;
+      setLoadingMoreGigs(false);
+    }
   }, [data.gigsNextPage, token]);
 
   const loadMoreMyGigs = useCallback(async () => {
-    if (!data.myGigsNextPage) return;
-    const response = await api.myGigsPage(token, data.myGigsNextPage);
-    setData((current) => ({
-      ...current,
-      myGigs: [...current.myGigs, ...response.results.filter((item) => !current.myGigs.some((existing) => existing.id === item.id))],
-      myGigsNextPage: response.next ? (current.myGigsNextPage ?? 1) + 1 : null,
-    }));
+    if (!data.myGigsNextPage || loadingMoreMyGigsRef.current) return;
+    loadingMoreMyGigsRef.current = true;
+    setLoadingMoreMyGigs(true);
+    try {
+      const response = await api.myGigsPage(token, data.myGigsNextPage);
+      setData((current) => ({
+        ...current,
+        myGigs: [...current.myGigs, ...response.results.filter((item) => !current.myGigs.some((existing) => existing.id === item.id))],
+        myGigsNextPage: response.next ? (current.myGigsNextPage ?? 1) + 1 : null,
+      }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load more gigs.");
+    } finally {
+      loadingMoreMyGigsRef.current = false;
+      setLoadingMoreMyGigs(false);
+    }
   }, [data.myGigsNextPage, token]);
 
   return {
     ...data,
     loading,
+    loadingMoreGigs,
+    loadingMoreMyGigs,
     error,
     refresh,
     applyChatEvent,

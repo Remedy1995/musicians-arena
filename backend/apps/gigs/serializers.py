@@ -389,6 +389,16 @@ class GigInterestConversionSerializer(serializers.Serializer):
         deposit_amount = attrs.get("deposit_amount")
         balance_amount = attrs.get("balance_amount")
 
+        missing = {}
+        if quoted_amount is None:
+            missing["quoted_amount"] = "Enter the total amount for this booking offer."
+        if deposit_amount is None:
+            missing["deposit_amount"] = "Enter the deposit amount for this booking offer."
+        if balance_amount is None:
+            missing["balance_amount"] = "Enter the balance amount for this booking offer."
+        if missing:
+            raise serializers.ValidationError(missing)
+
         if quoted_amount is not None and quoted_amount <= 0:
             raise serializers.ValidationError({"quoted_amount": "Quoted amount must be greater than zero."})
         if deposit_amount is not None and deposit_amount < 0:
@@ -398,6 +408,7 @@ class GigInterestConversionSerializer(serializers.Serializer):
         if quoted_amount is not None and deposit_amount is not None and balance_amount is not None:
             if deposit_amount + balance_amount != quoted_amount:
                 raise serializers.ValidationError("Deposit and balance amounts must add up to the quoted amount.")
+        attrs["quoted_amount"] = quoted_amount
         return attrs
 
     def create(self, validated_data):

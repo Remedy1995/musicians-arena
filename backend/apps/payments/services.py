@@ -5,9 +5,11 @@ import urllib.error
 import urllib.request
 from datetime import datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import transaction
+from django.utils.text import slugify
 from django.utils import timezone
 
 from apps.bookings.models import Booking
@@ -139,7 +141,54 @@ def _masked_account(account_number):
     return f"****{normalized[-4:]}" if len(normalized) >= 4 else "****"
 
 
-def create_paystack_transfer_recipient(*, user, recipient_type, display_name, account_number, bank_code=""):
+def _payout_provider_key(provider):
+    provider_id = provider.get("id")
+    if provider_id is not None:
+        return str(provider_id)
+    return slugify(str(provider.get("name") or provider.get("code") or "provider"))
+
+
+def list_paystack_payout_providers(recipient_type):
+    if recipient_type not in {
+        PayoutRecipient.RecipientType.MOBILE_MONEY,
+        PayoutRecipient.RecipientType.GHIPSS,
+    }:
+        raise PaystackError("Unsupported Ghana payout recipient type.")
+
+    query = urlencode(
+        {
+            "country": "ghana",
+            "currency": settings.PAYSTACK_CURRENCY,
+            "type": recipient_type,
+            "perPage": 100,
+        }
+    )
+    data = _paystack_request("GET", f"/bank?{query}")
+    if not isinstance(data, list):
+        raise PaystackError("Paystack returned an invalid payout provider list.")
+
+    providers = []
+    for provider in data:
+        name = str(provider.get("name") or provider.get("bank_name") or "").strip()
+        code = str(provider.get("code") or "").strip()
+        if not name or not code:
+            continue
+        providers.append({"id": _payout_provider_key(provider), "name": name, "code": code})
+    return providers
+
+
+def resolve_paystack_payout_provider(*, recipient_type, provider_id):
+    provider_key = str(provider_id).strip()
+    provider = next(
+        (item for item in list_paystack_payout_providers(recipient_type) if item["id"] == provider_key),
+        None,
+    )
+    if not provider:
+        raise PaystackError("Choose a valid payout provider for this account type.")
+    return provider
+
+
+def create_paystack_transfer_recipient(*, user, recipient_type, display_name, account_number, provider_id):
     if not settings.PAYSTACK_TRANSFERS_ENABLED:
         raise PaystackError("Paystack transfers are not enabled for this environment.")
     if recipient_type not in {
@@ -147,12 +196,13 @@ def create_paystack_transfer_recipient(*, user, recipient_type, display_name, ac
         PayoutRecipient.RecipientType.GHIPSS,
     }:
         raise PaystackError("Unsupported Ghana payout recipient type.")
+    provider = resolve_paystack_payout_provider(recipient_type=recipient_type, provider_id=provider_id)
 
     payload = {
         "type": recipient_type,
         "name": display_name,
         "account_number": str(account_number).strip(),
-        "bank_code": str(bank_code).strip(),
+        "bank_code": provider["code"],
         "currency": settings.PAYSTACK_CURRENCY,
         "email": user.email or "",
         "description": "Musician's Arena talent payout recipient",
@@ -168,14 +218,42 @@ def create_paystack_transfer_recipient(*, user, recipient_type, display_name, ac
             "recipient_type": recipient_type,
             "display_name": display_name,
             "masked_account": _masked_account(account_number),
-            "bank_code": str(bank_code).strip(),
+            "bank_code": provider["code"],
             "currency_code": settings.PAYSTACK_CURRENCY,
             "recipient_code": recipient_code,
             "status": PayoutRecipient.Status.ACTIVE,
-            "metadata_json": {"provider": "paystack"},
+            "metadata_json": {
+                "provider": "paystack",
+                "provider_id": provider["id"],
+                "provider_name": provider["name"],
+            },
         },
     )
     return recipient
+
+
+def retry_recipient_pending_payouts(*, user):
+    """Resume payouts that were blocked only because the talent had no recipient."""
+    if not settings.PAYSTACK_TRANSFERS_ENABLED:
+        return
+
+    from apps.payments.tasks import execute_payout_task
+
+    payouts = Payout.objects.filter(
+        payee=user,
+        status__in=[Payout.Status.PENDING, Payout.Status.FAILED],
+    ).order_by("created_at")
+    for payout in payouts:
+        last_error = (payout.metadata_json or {}).get("last_error")
+        if payout.status == Payout.Status.FAILED and last_error != "Talent has not configured an active payout recipient.":
+            continue
+        if payout.status == Payout.Status.FAILED:
+            payout.status = Payout.Status.PENDING
+            payout.metadata_json = {
+                key: value for key, value in (payout.metadata_json or {}).items() if key != "last_error"
+            }
+            payout.save(update_fields=["status", "metadata_json", "updated_at"])
+        transaction.on_commit(lambda payout_id=str(payout.id): execute_payout_task.delay(payout_id))
 
 
 def paystack_amount_subunit(amount, currency_code):
@@ -915,9 +993,9 @@ def next_step_for_booking(booking: Booking, *, user):
         return "Support must allocate the refund and compensation before funds can move."
     if booking.status == Booking.Status.AWAITING_DEPOSIT:
         return "Organizer should pay the deposit. Paystack will hold the funds in the merchant balance."
-    if booking.status == Booking.Status.CONFIRMED and not totals["is_fully_funded"]:
+    if booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS} and not totals["is_fully_funded"]:
         return "Organizer should pay the remaining balance before the programme starts."
-    if booking.status == Booking.Status.CONFIRMED and totals["is_fully_funded"]:
+    if booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS} and totals["is_fully_funded"]:
         return "Funds are fully held in Paystack. After the event ends, organizer should confirm completion."
     if booking.status == Booking.Status.COMPLETED:
         return "Completion has been confirmed. Talent payout is pending provider transfer."
@@ -970,10 +1048,10 @@ def build_payment_summary_payload(booking: Booking, *, user):
         "balance_due_at": booking.balance_due_at,
         "completion_confirmation_due_at": booking.completion_confirmation_due_at,
         "can_pay_deposit": user.id == booking.client_id and booking.status == Booking.Status.AWAITING_DEPOSIT,
-        "can_pay_balance": user.id == booking.client_id and booking.status == Booking.Status.CONFIRMED and not totals["is_fully_funded"],
+        "can_pay_balance": user.id == booking.client_id and booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS} and not totals["is_fully_funded"],
         "can_confirm_completion": (
             user.id == booking.client_id
-            and booking.status == Booking.Status.CONFIRMED
+            and booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS}
             and totals["is_fully_funded"]
             and timezone.now() >= event_end_at(booking)
         ),

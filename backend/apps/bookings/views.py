@@ -69,8 +69,10 @@ class BookingActionView(ScopedWriteThrottleMixin, APIView):
         serializer.is_valid(raise_exception=True)
 
         action = serializer.validated_data["action"]
-        if action in {"accept", "reject"} and not self._can_accept_or_reject(booking, request.user):
-            raise PermissionDenied("You cannot accept or reject this booking in its current state.")
+        if action in {"accept", "reject"}:
+            permission_error = self._accept_reject_permission_error(booking, request.user)
+            if permission_error:
+                raise PermissionDenied(permission_error)
         if action == "confirm" and request.user.id != booking.client_id:
             raise PermissionDenied("Only the client can confirm this booking.")
         if action == "complete" and request.user.id != booking.client_id:
@@ -101,15 +103,21 @@ class BookingActionView(ScopedWriteThrottleMixin, APIView):
         )
         return booking
 
-    def _can_accept_or_reject(self, booking, user):
+    def _accept_reject_permission_error(self, booking, user):
         if booking.status == Booking.Status.PENDING:
-            return user.id == booking.talent_id
+            if user.id == booking.talent_id:
+                return None
+            return "Only the assigned talent can accept or reject this booking request."
 
         latest_offer = booking.offers.order_by("-created_at").first()
+        if booking.status not in {Booking.Status.COUNTERED, Booking.Status.DISPUTED}:
+            return "This booking is no longer open for acceptance or rejection. Refresh to see the latest status."
         if not latest_offer or latest_offer.status != "pending":
-            return False
+            return "This booking no longer has an offer waiting for your response. Refresh to see the latest status."
+        if latest_offer.proposed_by_id == user.id:
+            return "Your counteroffer is waiting for the other party's response."
 
-        return booking.status in {Booking.Status.COUNTERED, Booking.Status.DISPUTED} and latest_offer.proposed_by_id != user.id
+        return None
 
 
 class BookingCounterOfferView(ScopedWriteThrottleMixin, APIView):

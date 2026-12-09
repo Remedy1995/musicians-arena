@@ -23,17 +23,19 @@ export function TalentCard({ name, imageUri, title, city, rate, rating, jobs, ve
   const card = (
     <View style={[styles.card, { width: cardWidth }]}>
       <View style={styles.header}>
-        <ProfileAvatar
-          label={name}
-          imageUri={imageUri}
-          size={52}
-          borderRadius={26}
-          style={styles.heroMark}
-          textStyle={styles.heroInitials}
-        />
+        <View style={styles.identity}>
+          <ProfileAvatar
+            label={name}
+            imageUri={imageUri}
+            size={52}
+            borderRadius={26}
+            style={styles.heroMark}
+            textStyle={styles.heroInitials}
+          />
+          <Text style={styles.name} numberOfLines={2}>{name}</Text>
+        </View>
         {verified ? <StatusBadge label="Verified" tone="accent" /> : null}
       </View>
-      <Text style={styles.name} numberOfLines={1}>{name}</Text>
       <Text style={styles.title} numberOfLines={1}>{title}</Text>
       <View style={styles.metaRow}>
         <Text style={styles.meta}>{city}</Text>
@@ -61,7 +63,7 @@ export function TalentCard({ name, imageUri, title, city, rate, rating, jobs, ve
 
 const styles = StyleSheet.create({
   card: {
-    height: 232,
+    height: 260,
     borderRadius: theme.radius.lg,
     padding: theme.spacing[4],
     gap: theme.spacing[2],
@@ -74,7 +76,15 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: theme.spacing[2],
+  },
+  identity: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
     alignItems: "center",
+    gap: theme.spacing[2],
   },
   heroMark: {
     backgroundColor: theme.colors.stone[100],
@@ -84,9 +94,10 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textPrimary,
   },
   name: {
-    fontFamily: theme.typography.fontFamily.display,
-    fontSize: theme.typography.size.xl,
-    lineHeight: theme.typography.lineHeight.xl,
+    flex: 1,
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.md,
+    lineHeight: theme.typography.lineHeight.md,
     color: theme.semanticColors.textPrimary,
   },
   title: {

@@ -1,0 +1,45 @@
+{
+  "app": {
+    "name": "Musician's Arena",
+    "subtitle": "Book trusted music talent",
+    "bundleId": "com.remedy1995.musiciansarena",
+    "sku": "musicians-arena-ios-001",
+    "primaryLanguage": "English",
+    "category": "Music",
+    "secondaryCategory": "Business",
+    "copyright": "REPLACE_BEFORE_UPLOAD: legal entity name and year",
+    "privacyPolicyUrl": "REPLACE_BEFORE_UPLOAD: public HTTPS privacy policy URL",
+    "supportUrl": "https://musicianz.site",
+    "marketingUrl": "https://musicianz.site",
+    "appStoreConnectAppleId": "REPLACE_AFTER_APP_RECORD_CREATION"
+  },
+  "localizations": {
+    "en-US": {
+      "promotionalText": "Discover musicians, compare talent, and move the right match into a clear booking.",
+      "description": "Musician's Arena helps organizers discover, message, and book music talent for church services, weddings, celebrations, and live events. Talents can build a profile, showcase portfolio media, respond to opportunities, and manage bookings from one workspace.\n\nFOR ORGANIZERS\n• Search talent by skill and review profile details.\n• Create opportunity gigs with event requirements and budget details.\n• Invite a specific talent to an opportunity.\n• Compare responses, message talent, and manage booking steps.\n• Track deposits, confirmations, event readiness, and completion.\n\nFOR TALENTS\n• Create a talent profile with categories, location, pricing, and experience.\n• Share photos, videos, audio samples, and hosted portfolio links.\n• Discover open opportunities and express interest.\n• Respond to invitations, accept offers, or send counteroffers.\n• Keep conversations, bookings, and payment milestones organized.\n\nBUILT FOR CLEARER BOOKINGS\nMusician's Arena keeps the conversation and booking context together so both sides can understand the next step. Payment handling and release decisions follow the booking workflow configured by the platform.\n\nAvailability, pricing, and booking outcomes depend on the information supplied by each user and the agreed booking terms.",
+      "keywords": "musicians,live music,event talent,weddings,church,booking,artists,organizers",
+      "whatsNew": "Initial release of Musician's Arena: discover talent, create opportunities, message, and manage bookings.",
+      "promotionalTextLimit": 170,
+      "descriptionLimit": 4000,
+      "keywordsLimit": 100,
+      "whatsNewLimit": 4000
+    }
+  },
+  "reviewAnswers": {
+    "usesAdvertising": "REPLACE_BEFORE_UPLOAD: Yes or No",
+    "containsUserGeneratedContent": true,
+    "containsMessaging": true,
+    "usesLocationData": "REPLACE_BEFORE_UPLOAD: answer the App Store questionnaire based on the production build",
+    "madeForKids": false,
+    "contentRights": "REPLACE_BEFORE_UPLOAD: confirm rights to all brand, music, image, and video content",
+    "exportCompliance": "REPLACE_BEFORE_UPLOAD: complete App Store Connect encryption questionnaire"
+  },
+  "privacyNutritionLabelReview": [
+    "Account information: username, display name, email, phone number, and role profiles",
+    "User content: profile photos, portfolio media, descriptions, messages, gig details, and reviews",
+    "Identifiers: account identifier and push-notification device token",
+    "Location information: manually entered city, region, and service area where applicable",
+    "Payment information: verify whether Paystack or the backend receives any payment-related personal data",
+    "Diagnostics: verify analytics, logs, crash reporting, and support tooling actually enabled in production"
+  ]
+}

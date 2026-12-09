@@ -80,6 +80,9 @@ class RefundSerializer(serializers.ModelSerializer):
 
 
 class PayoutRecipientSerializer(serializers.ModelSerializer):
+    provider_id = serializers.SerializerMethodField()
+    provider_name = serializers.SerializerMethodField()
+
     class Meta:
         model = PayoutRecipient
         fields = [
@@ -87,7 +90,8 @@ class PayoutRecipientSerializer(serializers.ModelSerializer):
             "recipient_type",
             "display_name",
             "masked_account",
-            "bank_code",
+            "provider_id",
+            "provider_name",
             "currency_code",
             "status",
             "created_at",
@@ -95,12 +99,23 @@ class PayoutRecipientSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_provider_id(self, obj):
+        return obj.metadata_json.get("provider_id", "")
+
+    def get_provider_name(self, obj):
+        return obj.metadata_json.get("provider_name", "")
+
+
+class PayoutProviderSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    name = serializers.CharField()
+
 
 class PayoutRecipientCreateSerializer(serializers.Serializer):
     recipient_type = serializers.ChoiceField(choices=PayoutRecipient.RecipientType.choices)
     display_name = serializers.CharField(max_length=255)
     account_number = serializers.CharField(max_length=64, write_only=True)
-    bank_code = serializers.CharField(max_length=32, required=False, allow_blank=True)
+    provider_id = serializers.CharField(max_length=64)
 
     def validate_account_number(self, value):
         normalized = value.strip().replace(" ", "")
@@ -109,8 +124,8 @@ class PayoutRecipientCreateSerializer(serializers.Serializer):
         return normalized
 
     def validate(self, attrs):
-        if not attrs.get("bank_code"):
-            raise serializers.ValidationError({"bank_code": "Enter the Paystack bank or mobile-money provider code."})
+        if "bank_code" in self.initial_data:
+            raise serializers.ValidationError({"provider_id": "Provider codes are managed by the platform."})
         return attrs
 
     def create(self, validated_data):

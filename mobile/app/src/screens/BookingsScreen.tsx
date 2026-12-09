@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
@@ -9,13 +9,11 @@ import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { BookingCard } from "../components/BookingCard";
 import { AppModal } from "../components/AppModal";
-import { CompactStatusMenu } from "../components/CompactStatusMenu";
+import { FilterDropdown } from "../components/FilterDropdown";
 import { PageHeader } from "../components/PageHeader";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { Screen } from "../components/Screen";
-import { SectionHeader } from "../components/SectionHeader";
 import { SecondaryButton } from "../components/SecondaryButton";
-import { ModalCloseButton } from "../components/ModalCloseButton";
 import { ModalSurface } from "../components/ModalSurface";
 import { TextField } from "../components/TextField";
 import { theme } from "../theme/theme";
@@ -32,8 +30,12 @@ type BookingsScreenProps = {
   focusedBookingId: string | null;
   setFocusedBookingId: (bookingId: string | null) => void;
   onWorkspacePress?: () => void;
+  onStackedDetailChange?: (open: boolean) => void;
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
+
+type ClientBookingFilterKey = "pending" | "active" | "countered" | "awaiting_deposit" | "confirmed" | "closed";
+type TalentBookingFilterKey = "requests" | "active" | "closed";
 
 export function BookingsScreen({
   role,
@@ -44,10 +46,11 @@ export function BookingsScreen({
   focusedBookingId,
   setFocusedBookingId,
   onWorkspacePress,
+  onStackedDetailChange,
 }: BookingsScreenProps) {
   const bookings = marketplace.bookings;
   type ClientTabOption = {
-    key: "pending" | "active" | "countered" | "awaiting_deposit" | "confirmed" | "closed";
+    key: ClientBookingFilterKey;
     label: string;
   };
   const clientTabOptions = useMemo(
@@ -88,15 +91,40 @@ export function BookingsScreen({
         return clientActiveBookings;
     }
   }, [bookings, clientActiveBookings, clientClosedBookings, clientStatusTab]);
+  const talentTabOptions = useMemo(
+    () => [
+      { key: "requests" as const, label: "Requests" },
+      { key: "active" as const, label: "All active" },
+      { key: "closed" as const, label: "Closed" },
+    ],
+    [],
+  );
+  const [talentStatusTab, setTalentStatusTab] = useState<TalentBookingFilterKey>("requests");
   const talentRequestBookings = useMemo(
-    () => bookings.filter((booking) => ["pending", "countered"].includes(booking.status)),
+    () => bookings.filter((booking) => ["pending", "countered"].includes(getEffectiveBookingStatus(booking))),
     [bookings],
   );
   const talentActiveBookings = useMemo(
-    () => bookings.filter((booking) => !["pending", "countered"].includes(booking.status)),
+    () => bookings.filter((booking) => !["pending", "countered", "cancelled", "completed"].includes(getEffectiveBookingStatus(booking))),
     [bookings],
   );
+  const talentClosedBookings = useMemo(
+    () => bookings.filter((booking) => ["cancelled", "completed"].includes(getEffectiveBookingStatus(booking))),
+    [bookings],
+  );
+  const talentVisibleBookings = useMemo(() => {
+    switch (talentStatusTab) {
+      case "active":
+        return talentActiveBookings;
+      case "closed":
+        return talentClosedBookings;
+      default:
+        return talentRequestBookings;
+    }
+  }, [talentActiveBookings, talentClosedBookings, talentRequestBookings, talentStatusTab]);
+  const visibleBookings = role === "talent" ? talentVisibleBookings : clientVisibleBookings;
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
+  const [selectedBookingSnapshot, setSelectedBookingSnapshot] = useState<BookingItem | null>(null);
   const [actionOpen, setActionOpen] = useState(false);
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeType, setDisputeType] = useState<DisputeItem["dispute_type"]>("other");
@@ -104,6 +132,7 @@ export function BookingsScreen({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activeActionForm, setActiveActionForm] = useState<"accept" | "counteroffer" | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [loadingSelectedBooking, setLoadingSelectedBooking] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [paymentSummary, setPaymentSummary] = useState<BookingPaymentSummary | null>(null);
   const [paystackCheckout, setPaystackCheckout] = useState<{
@@ -126,7 +155,10 @@ export function BookingsScreen({
     counterAmount: "",
     counterNotes: "",
   });
-  const selectedBooking = useMemo(() => bookings.find((item) => item.id === selectedBookingId) ?? null, [bookings, selectedBookingId]);
+  const selectedBooking = useMemo(
+    () => selectedBookingSnapshot ?? bookings.find((item) => item.id === selectedBookingId) ?? null,
+    [bookings, selectedBookingId, selectedBookingSnapshot],
+  );
   const latestOffer = selectedBooking?.latest_offer ?? null;
   const effectiveStatus = selectedBooking ? getEffectiveBookingStatus(selectedBooking) : null;
   const offerHistory = useMemo(
@@ -135,8 +167,10 @@ export function BookingsScreen({
   );
   const latestOfferByCurrentUser = latestOffer?.proposed_by_id === currentUser.id;
   const acceptTerms = useMemo(() => buildAcceptTerms(selectedBooking, latestOffer), [selectedBooking, latestOffer]);
-  const canRespondToInitialRequest = role === "talent" && effectiveStatus === "pending" && !latestOffer;
-  const canRespondToCounteroffer = effectiveStatus === "countered" && !!latestOffer && !latestOfferByCurrentUser;
+  const isAssignedTalent = role === "talent" && selectedBooking?.talent.id === currentUser.id;
+  const isBookingParticipant = selectedBooking ? [selectedBooking.client_id, selectedBooking.talent.id].includes(currentUser.id) : false;
+  const canRespondToInitialRequest = Boolean(isAssignedTalent && effectiveStatus === "pending" && !latestOffer);
+  const canRespondToCounteroffer = Boolean(isBookingParticipant && effectiveStatus === "countered" && latestOffer && !latestOfferByCurrentUser);
   const negotiationCanRespond = Boolean(canRespondToInitialRequest || canRespondToCounteroffer);
   const waitingForOtherParty = Boolean(effectiveStatus === "countered" && latestOfferByCurrentUser);
   const talentWaitingFallback = Boolean(role === "talent" && effectiveStatus === "countered" && !negotiationCanRespond);
@@ -152,8 +186,7 @@ export function BookingsScreen({
     if (!focusedBookingId) return;
     const exists = bookings.some((booking) => booking.id === focusedBookingId);
     if (exists) {
-      setSelectedBookingId(focusedBookingId);
-      setActionOpen(true);
+      void openBooking(focusedBookingId);
       setFocusedBookingId(null);
     }
   }, [bookings, focusedBookingId, setFocusedBookingId]);
@@ -172,6 +205,11 @@ export function BookingsScreen({
   }, [actionOpen, selectedBooking, token]);
 
   useEffect(() => {
+    onStackedDetailChange?.(actionOpen || historyOpen || disputeOpen || activeActionForm !== null);
+    return () => onStackedDetailChange?.(false);
+  }, [actionOpen, activeActionForm, disputeOpen, historyOpen, onStackedDetailChange]);
+
+  useEffect(() => {
     if (!selectedBooking || !actionOpen) return;
     void (async () => {
       setLoadingPaymentSummary(true);
@@ -185,6 +223,15 @@ export function BookingsScreen({
       }
     })();
   }, [actionOpen, selectedBooking, token]);
+
+  useEffect(() => {
+    if (!actionOpen || !selectedBookingId || !paystackCheckout) return;
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") return;
+      void refreshBookingPaymentState(selectedBookingId);
+    });
+    return () => subscription.remove();
+  }, [actionOpen, paystackCheckout, selectedBookingId, token]);
 
   return (
     <Screen>
@@ -206,22 +253,23 @@ export function BookingsScreen({
           <Text style={styles.helperText}>Accepted, confirmed, and completed bookings will appear here once a booking is ready.</Text>
         </View>
       ) : <View style={styles.section}>
-        {role === "client" ? (
-          <CompactStatusMenu
-            options={clientTabOptions}
-            selectedKey={clientStatusTab}
-            onChange={(key) => setClientStatusTab(key as ClientTabOption["key"])}
-            countLabel={`${clientVisibleBookings.length} shown`}
-          />
-        ) : null}
+        <FilterDropdown
+          options={role === "client" ? clientTabOptions : talentTabOptions}
+          selectedKey={role === "client" ? clientStatusTab : talentStatusTab}
+          onChange={(key) => {
+            if (role === "client") setClientStatusTab(key as ClientTabOption["key"]);
+            else setTalentStatusTab(key as TalentBookingFilterKey);
+          }}
+          countLabel={`${visibleBookings.length} shown`}
+          headerLabel="Browse bookings"
+          menuTitle="All booking statuses"
+        />
         <View style={styles.list}>
-          {(role === "talent" ? talentRequestBookings : clientVisibleBookings).map((item) => (
+          {visibleBookings.map((item) => (
             <Pressable
               key={item.id}
               onPress={() => {
-                setSelectedBookingId(item.id);
-                setActionError(null);
-                setActionOpen(true);
+                void openBooking(item.id);
               }}
             >
               <BookingCard
@@ -236,42 +284,12 @@ export function BookingsScreen({
             </Pressable>
           ))}
           {marketplace.error ? <Text style={styles.error}>{marketplace.error}</Text> : null}
-          {role === "talent" && talentRequestBookings.length === 0 ? <Text style={styles.helperText}>No new booking requests right now.</Text> : null}
-          {role === "client" && clientVisibleBookings.length === 0 ? (
+          {role === "talent" && visibleBookings.length === 0 ? <Text style={styles.helperText}>No bookings in this status right now.</Text> : null}
+          {role === "client" && visibleBookings.length === 0 ? (
             <Text style={styles.helperText}>No bookings in this status right now.</Text>
           ) : null}
         </View>
       </View>}
-
-      {role === "talent" && !(talentRequestBookings.length === 0 && talentActiveBookings.length === 0) ? (
-        <View style={styles.section}>
-          <SectionHeader title="Current bookings" action={`${talentActiveBookings.length} active`} />
-          <View style={styles.list}>
-            {talentActiveBookings.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => {
-                  setSelectedBookingId(item.id);
-                  setActionError(null);
-                  setActionOpen(true);
-                }}
-              >
-                <BookingCard
-                  title={item.title}
-                  counterpart={item.city || "Client booking"}
-                  date={item.start_time ? `${item.event_date} at ${item.start_time.slice(0, 5)}` : item.event_date}
-                  amount={`${item.currency_code} ${Number(item.quoted_amount || item.budget_max || item.budget_min || 0).toLocaleString()}`}
-                  status={getBookingCardStatusLabel(getEffectiveBookingStatus(item))}
-                  eyebrow={getBookingCardEyebrow(getEffectiveBookingStatus(item))}
-                />
-              </Pressable>
-            ))}
-            {talentActiveBookings.length === 0 && talentRequestBookings.length > 0 ? (
-              <Text style={styles.helperText}>Accepted bookings will appear here after a request is approved.</Text>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
 
       </> : null}
 
@@ -294,16 +312,6 @@ export function BookingsScreen({
                     ? `Talent: ${selectedBooking.talent.username}`
                     : `Client: ${selectedBooking.client.username}`}
                 </Text>
-                {(() => {
-                  const contact = role === "client" ? selectedBooking.talent : selectedBooking.client;
-                  return contact.phone || contact.email ? (
-                    <View style={styles.contactCard}>
-                      <Text style={styles.contactCardTitle}>Contact details</Text>
-                      {contact.phone ? <Text style={styles.summaryMeta}>Phone: {formatPhone(contact.phone)}</Text> : null}
-                      {contact.email ? <Text style={styles.summaryMeta}>Email: {contact.email}</Text> : null}
-                    </View>
-                  ) : null;
-                })()}
                 <Text style={styles.summaryMeta}>
                   {selectedBooking.event_date}
                   {selectedBooking.start_time ? ` at ${selectedBooking.start_time.slice(0, 5)}` : ""}
@@ -384,12 +392,13 @@ export function BookingsScreen({
                   </Text>
                 </View>
                 <Text style={styles.paymentLine}>Quoted: {formatMoney(selectedBooking.currency_code, paymentSummary?.quoted_amount || selectedBooking.quoted_amount || selectedBooking.budget_max || selectedBooking.budget_min)}</Text>
-                <Text style={styles.paymentLine}>Deposit due: {formatMoney(selectedBooking.currency_code, paymentSummary?.deposit_amount || selectedBooking.deposit_amount)}</Text>
-                <Text style={styles.paymentLine}>Deposit paid: {formatMoney(selectedBooking.currency_code, paymentSummary?.deposit_paid)}</Text>
-                <Text style={styles.paymentLine}>Balance due: {formatMoney(selectedBooking.currency_code, paymentSummary?.balance_amount || selectedBooking.balance_amount)}</Text>
-                <Text style={styles.paymentLine}>Balance paid: {formatMoney(selectedBooking.currency_code, paymentSummary?.balance_paid)}</Text>
+                <Text style={styles.paymentLine}>
+                  Deposit: {formatMoney(selectedBooking.currency_code, paymentSummary?.deposit_paid)} paid of {formatMoney(selectedBooking.currency_code, paymentSummary?.deposit_amount || selectedBooking.deposit_amount)}
+                </Text>
+                <Text style={styles.paymentLine}>
+                  Balance: {formatMoney(selectedBooking.currency_code, paymentSummary?.balance_paid)} paid of {formatMoney(selectedBooking.currency_code, paymentSummary?.balance_amount || selectedBooking.balance_amount)}
+                </Text>
                 <Text style={styles.paymentLine}>Total paid: {formatMoney(selectedBooking.currency_code, paymentSummary?.total_paid)}</Text>
-                <Text style={styles.paymentLine}>Verified in Paystack balance: {formatMoney(selectedBooking.currency_code, paymentSummary?.held_amount)}</Text>
                 <Text style={styles.paymentLine}>Outstanding: {formatMoney(selectedBooking.currency_code, paymentSummary?.outstanding_amount)}</Text>
                 {paymentSummary?.refund_due_amount && Number(paymentSummary.refund_due_amount) > 0 ? (
                   <Text style={styles.paymentLine}>Refund due: {formatMoney(selectedBooking.currency_code, paymentSummary.refund_due_amount)}</Text>
@@ -408,43 +417,89 @@ export function BookingsScreen({
                 ) : null}
                 {role === "talent" ? (
                   <>
-                    <Text style={styles.paymentLine}>Estimated platform fee: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_commission_amount)}</Text>
-                    <Text style={styles.paymentLine}>Estimated talent payout: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_payout_amount)}</Text>
-                    <Text style={styles.paymentLine}>Payout awaiting release: {formatMoney(selectedBooking.currency_code, paymentSummary?.payout_due_amount)}</Text>
-                    <Text style={styles.paymentHint}>The estimate becomes payable after the event, organizer completion confirmation, and successful Paystack transfer.</Text>
+                    {paymentSummary?.payouts?.length ? (
+                      <>
+                        <Text style={styles.paymentLine}>
+                          Talent payout: {formatMoney(selectedBooking.currency_code, paymentSummary.payouts[0].net_amount)}
+                        </Text>
+                        <Text style={styles.paymentHint}>
+                          Payout status: {formatStatusLabel(paymentSummary.payouts[0].status)}. Your wallet updates after Paystack confirms the transfer.
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.paymentLine}>Estimated talent payout: {formatMoney(selectedBooking.currency_code, paymentSummary?.projected_payout_amount)}</Text>
+                        <Text style={styles.paymentHint}>The estimate becomes payable after the event, organizer completion confirmation, and successful Paystack transfer.</Text>
+                      </>
+                    )}
                   </>
                 ) : null}
                 {loadingPaymentSummary ? <Text style={styles.paymentHint}>Refreshing payment summary...</Text> : null}
-                {paymentSummary?.payments.length ? (
-                  <View style={styles.paymentHistory}>
-                    {paymentSummary.payments.slice(0, 3).map((payment) => (
-                      <Text key={payment.id} style={styles.paymentHistoryLine}>
-                        {payment.payment_type} • {formatMoney(payment.currency_code, payment.amount)} • {payment.fund_state}
-                      </Text>
-                    ))}
-                  </View>
-                ) : null}
-                {paymentSummary?.refunds.length ? (
-                  <View style={styles.payoutHistory}>
-                    <Text style={styles.sectionMiniTitle}>Refund summary</Text>
-                    {paymentSummary.refunds.slice(0, 3).map((refund) => (
-                      <Text key={refund.id} style={styles.paymentHistoryLine}>
-                        {refund.status} • {formatMoney(selectedBooking.currency_code, refund.amount)} • {refund.reason.replaceAll("_", " ")}
-                      </Text>
-                    ))}
-                  </View>
-                ) : null}
-                {role === "talent" && paymentSummary?.payouts.length ? (
-                  <View style={styles.payoutHistory}>
-                    <Text style={styles.sectionMiniTitle}>Payout summary</Text>
-                    {paymentSummary.payouts.slice(0, 3).map((payout) => (
-                      <Text key={payout.id} style={styles.paymentHistoryLine}>
-                        {payout.status} • Net {formatMoney(selectedBooking.currency_code, payout.net_amount)} • {payout.trigger_reason.replaceAll("_", " ")}
-                      </Text>
-                    ))}
-                  </View>
-                ) : null}
               </View>
+              {role === "client" && ["awaiting_deposit", "confirmed", "in_progress"].includes(effectiveStatus ?? "") ? (
+                <View style={styles.paymentActionsCard}>
+                  <Text style={styles.sectionMiniTitle}>Payment and completion</Text>
+                  <Text style={styles.helperText}>
+                    Pay securely through Paystack. After the service is delivered and the event has ended, confirm completion here so the talent payout can be released.
+                  </Text>
+                  {loadingPaymentSummary ? <Text style={styles.paymentHint}>Checking available payment actions...</Text> : null}
+                  {!loadingPaymentSummary && paymentSummary?.can_pay_deposit ? (
+                    <PrimaryButton
+                      label={submitting ? "Opening checkout..." : "Pay deposit to secure booking"}
+                      disabled={submitting}
+                      onPress={() => {
+                        void handlePaystackPayment("deposit");
+                      }}
+                    />
+                  ) : null}
+                  {!loadingPaymentSummary && paymentSummary?.can_pay_balance ? (
+                    <PrimaryButton
+                      label={submitting ? "Opening checkout..." : "Pay balance"}
+                      disabled={submitting}
+                      onPress={() => {
+                        void handlePaystackPayment("balance");
+                      }}
+                    />
+                  ) : null}
+                  {!loadingPaymentSummary && paymentSummary && !paymentSummary.can_pay_deposit && !paymentSummary.can_pay_balance && paymentSummary.outstanding_amount === "0.00" ? (
+                    <Text style={styles.paymentHint}>Payment is complete. The completion confirmation will appear after the scheduled event ends.</Text>
+                  ) : null}
+                  {paystackCheckout ? (
+                    <View style={styles.checkoutPendingCard}>
+                      <View style={styles.checkoutPendingHeader}>
+                        <MaterialCommunityIcons name="lock-check-outline" size={18} color={theme.colors.teal[600]} />
+                        <Text style={styles.checkoutPendingTitle}>Checkout started</Text>
+                      </View>
+                      <Text style={styles.checkoutPendingBody}>
+                        Complete the {paystackCheckout.paymentType} payment in Paystack, then return here to verify it.
+                      </Text>
+                      <SecondaryButton
+                        label="Open Paystack again"
+                        onPress={() => {
+                          void Linking.openURL(paystackCheckout.authorizationUrl);
+                        }}
+                      />
+                      <PrimaryButton
+                        label={submitting ? "Verifying..." : "I've completed payment"}
+                        onPress={() => {
+                          void handleVerifyPaystackPayment();
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                  {!loadingPaymentSummary && paymentSummary?.can_confirm_completion ? (
+                    <PrimaryButton
+                      label="Confirm service delivered"
+                      onPress={() => {
+                        void handleBookingAction("complete");
+                      }}
+                    />
+                  ) : null}
+                  {!loadingPaymentSummary && !paymentSummary?.can_confirm_completion && effectiveStatus && ["confirmed", "in_progress"].includes(effectiveStatus) && paymentSummary?.outstanding_amount === "0.00" ? (
+                    <Text style={styles.paymentHint}>Completion confirmation becomes available after the scheduled event ends.</Text>
+                  ) : null}
+                </View>
+              ) : null}
               {effectiveStatus === "completed" ? (
                 <View style={styles.reviewCard}>
                   <Text style={styles.sectionMiniTitle}>Rate this experience</Text>
@@ -492,7 +547,8 @@ export function BookingsScreen({
                 </View>
               ) : null}
               {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
-              <View style={styles.actionStack}>
+              {loadingSelectedBooking ? <Text style={styles.paymentHint}>Refreshing the latest booking status...</Text> : null}
+              {!loadingSelectedBooking ? <View style={styles.actionStack}>
                 {negotiationCanRespond ? (
                   <>
                     <PrimaryButton
@@ -534,54 +590,6 @@ export function BookingsScreen({
                         }}
                       />
                     ) : null}
-                    {effectiveStatus === "awaiting_deposit" ? (
-                      <PrimaryButton
-                        label={submitting ? "Opening checkout..." : "Pay deposit to secure booking"}
-                        disabled={submitting}
-                        onPress={() => {
-                          void handlePaystackPayment("deposit");
-                        }}
-                      />
-                    ) : null}
-                    {paymentSummary?.can_pay_balance || (effectiveStatus === "confirmed" && Number(paymentSummary?.outstanding_amount ?? "0") > 0) ? (
-                      <SecondaryButton
-                        label="Pay balance"
-                        onPress={() => {
-                          void handlePaystackPayment("balance");
-                        }}
-                      />
-                    ) : null}
-                    {paystackCheckout ? (
-                      <View style={styles.checkoutPendingCard}>
-                        <View style={styles.checkoutPendingHeader}>
-                          <MaterialCommunityIcons name="lock-check-outline" size={18} color={theme.colors.teal[600]} />
-                          <Text style={styles.checkoutPendingTitle}>Checkout started</Text>
-                        </View>
-                        <Text style={styles.checkoutPendingBody}>
-                          Complete the {paystackCheckout.paymentType} payment in Paystack, then return here to verify it.
-                        </Text>
-                        <SecondaryButton
-                          label="Open Paystack again"
-                          onPress={() => {
-                            void Linking.openURL(paystackCheckout.authorizationUrl);
-                          }}
-                        />
-                        <PrimaryButton
-                          label={submitting ? "Verifying..." : "I've completed payment"}
-                          onPress={() => {
-                            void handleVerifyPaystackPayment();
-                          }}
-                        />
-                      </View>
-                    ) : null}
-                    {paymentSummary?.can_confirm_completion ? (
-                      <PrimaryButton
-                        label="Confirm completion"
-                        onPress={() => {
-                          void handleBookingAction("complete");
-                        }}
-                      />
-                    ) : null}
                     {paymentSummary?.can_report_no_show ? (
                       <SecondaryButton
                         label="Report talent no-show"
@@ -616,23 +624,29 @@ export function BookingsScreen({
                   />
                 ) : null}
                 <SecondaryButton label="Open messages" onPress={() => onNavigateTab("messages")} />
-              </View>
+              </View> : null}
             </ScrollView>
           ) : null}
         </View>
       ) : null}
-      <AppModal
-        animationType="slide"
-        visible={disputeOpen}
-        onRequestClose={() => setDisputeOpen(false)}
-      >
-        <ModalSurface style={styles.modalScreen}>
+      {disputeOpen ? (
+        <View style={styles.detailScreen}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleWrap}>
               <Text style={styles.modalTitle}>Request booking review</Text>
               <Text style={styles.modalSubtitle}>Support will review the concern before any refund or compensation is released.</Text>
             </View>
-            <ModalCloseButton onPress={() => setDisputeOpen(false)} accessibilityLabel="Close booking review" />
+            <Pressable
+              onPress={() => {
+                setDisputeOpen(false);
+                setActionOpen(true);
+              }}
+              style={styles.detailBackButton}
+              accessibilityRole="button"
+              accessibilityLabel="Back to booking"
+            >
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
           <ScrollView contentContainerStyle={styles.modalForm}>
             <View style={styles.selectorRow}>
@@ -663,18 +677,10 @@ export function BookingsScreen({
               }}
             />
           </ScrollView>
-        </ModalSurface>
-      </AppModal>
-      <AppModal
-        animationType="fade"
-        transparent
-        visible={activeActionForm !== null}
-        onRequestClose={() => {
-          setActiveActionForm(null);
-          setActionOpen(true);
-        }}
-      >
-        <ModalSurface style={styles.actionFormOverlay}>
+        </View>
+      ) : null}
+      {activeActionForm !== null ? (
+        <View style={styles.actionFormOverlay}>
           <View style={styles.actionFormSheet}>
             <View style={styles.actionFormHeader}>
               <Text style={styles.actionFormTitle}>
@@ -686,13 +692,17 @@ export function BookingsScreen({
                     ? "Send counteroffer"
                     : ""}
               </Text>
-              <ModalCloseButton
+              <Pressable
                 onPress={() => {
                   setActiveActionForm(null);
                   setActionOpen(true);
                 }}
+                style={styles.detailBackButton}
+                accessibilityRole="button"
                 accessibilityLabel="Close booking form"
-              />
+              >
+                <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+              </Pressable>
             </View>
             {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
             <ScrollView contentContainerStyle={styles.actionFormContent}>
@@ -714,19 +724,23 @@ export function BookingsScreen({
                   />
                   <TextField label="Balance amount" value={acceptTerms.balanceAmount} onChangeText={() => undefined} keyboardType="phone-pad" editable={false} />
                   <View style={styles.inlineActionRow}>
-                    <PrimaryButton
-                      label={submitting ? "Working..." : "Submit acceptance"}
-                      onPress={() => {
-                        void handleBookingAction("accept");
-                      }}
-                    />
-                    <SecondaryButton
-                      label="Cancel"
-                      onPress={() => {
-                        setActiveActionForm(null);
-                        setActionOpen(true);
-                      }}
-                    />
+                    <View style={styles.inlineActionItem}>
+                      <PrimaryButton
+                        label={submitting ? "Working..." : "Submit acceptance"}
+                        onPress={() => {
+                          void handleBookingAction("accept");
+                        }}
+                      />
+                    </View>
+                    <View style={styles.inlineActionItem}>
+                      <SecondaryButton
+                        label="Cancel"
+                        onPress={() => {
+                          setActiveActionForm(null);
+                          setActionOpen(true);
+                        }}
+                      />
+                    </View>
                   </View>
                 </>
               ) : null}
@@ -738,44 +752,45 @@ export function BookingsScreen({
                   <TextField label="Counteroffer amount" value={form.counterAmount} onChangeText={(value) => setForm((current) => ({ ...current, counterAmount: value }))} keyboardType="phone-pad" />
                   <TextField label="Counteroffer note" value={form.counterNotes} onChangeText={(value) => setForm((current) => ({ ...current, counterNotes: value }))} multiline />
                   <View style={styles.inlineActionRow}>
-                    <PrimaryButton
-                      label={submitting ? "Working..." : "Submit counteroffer"}
-                      onPress={() => {
-                        void handleCounteroffer();
-                      }}
-                    />
-                    <SecondaryButton
-                      label="Cancel"
-                      onPress={() => {
-                        setActiveActionForm(null);
-                        setActionOpen(true);
-                      }}
-                    />
+                    <View style={styles.inlineActionItem}>
+                      <PrimaryButton
+                        label={submitting ? "Working..." : "Submit counteroffer"}
+                        onPress={() => {
+                          void handleCounteroffer();
+                        }}
+                      />
+                    </View>
+                    <View style={styles.inlineActionItem}>
+                      <SecondaryButton
+                        label="Cancel"
+                        onPress={() => {
+                          setActiveActionForm(null);
+                          setActionOpen(true);
+                        }}
+                      />
+                    </View>
                   </View>
                 </>
               ) : null}
             </ScrollView>
           </View>
-        </ModalSurface>
-      </AppModal>
-      <AppModal
-        animationType="slide"
-        visible={historyOpen}
-        onRequestClose={() => {
-          setHistoryOpen(false);
-          setActionOpen(true);
-        }}
-      >
-        <ModalSurface style={styles.modalScreen}>
+        </View>
+      ) : null}
+      {historyOpen ? (
+        <View style={styles.detailScreen}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Counteroffer history</Text>
-            <ModalCloseButton
+            <Pressable
               onPress={() => {
                 setHistoryOpen(false);
                 setActionOpen(true);
               }}
-              accessibilityLabel="Close counteroffer history"
-            />
+              style={styles.detailBackButton}
+              accessibilityRole="button"
+              accessibilityLabel="Back to booking"
+            >
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
           <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalForm}>
             <Text style={styles.helperText}>
@@ -812,8 +827,8 @@ export function BookingsScreen({
               </View>
             )}
           </ScrollView>
-        </ModalSurface>
-      </AppModal>
+        </View>
+      ) : null}
       <AppModal
         transparent
         animationType="fade"
@@ -868,6 +883,38 @@ export function BookingsScreen({
     </Screen>
   );
 
+  async function openBooking(bookingId: string) {
+    setSelectedBookingId(bookingId);
+    setSelectedBookingSnapshot(null);
+    setActiveActionForm(null);
+    setActionError(null);
+    setPaymentSummary(null);
+    setPaystackCheckout(null);
+    setLoadingSelectedBooking(true);
+    setActionOpen(true);
+    try {
+      const freshBooking = await api.bookingDetail(token, bookingId);
+      setSelectedBookingSnapshot(freshBooking);
+    } catch (caught) {
+      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to refresh this booking.");
+    } finally {
+      setLoadingSelectedBooking(false);
+    }
+  }
+
+  async function refreshBookingPaymentState(bookingId: string) {
+    try {
+      const [freshBooking, summary] = await Promise.all([
+        api.bookingDetail(token, bookingId),
+        api.bookingPaymentSummary(token, bookingId),
+      ]);
+      setSelectedBookingSnapshot(freshBooking);
+      setPaymentSummary(summary);
+    } catch (caught) {
+      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to refresh payment status.");
+    }
+  }
+
   async function handleSubmitReview() {
     if (!selectedBooking) return;
     if (reviewRating < 1) {
@@ -898,6 +945,14 @@ export function BookingsScreen({
     setSubmitting(true);
     setActionError(null);
     try {
+      const isResponseAction = action === "accept" || action === "reject";
+      if (isResponseAction && !negotiationCanRespond) {
+        setActiveActionForm(null);
+        await marketplace.refresh();
+        setActionOpen(true);
+        setActionError("This booking is no longer waiting for your response. We refreshed the latest status.");
+        return;
+      }
       const updatedBooking = await api.bookingAction(token, selectedBooking.id, {
         action,
         no_show_party: noShowParty,
@@ -905,17 +960,32 @@ export function BookingsScreen({
         deposit_amount: action === "accept" ? acceptTerms.depositAmount : undefined,
         balance_amount: action === "accept" ? acceptTerms.balanceAmount : undefined,
       });
+      setSelectedBookingSnapshot(updatedBooking);
       await marketplace.refresh();
       if (role === "client" && updatedBooking.status === "awaiting_deposit") {
         // Keep the organizer on the payment step after the talent accepts.
         setSelectedBookingId(updatedBooking.id);
         setActionOpen(true);
-        setPaymentSummary(await api.bookingPaymentSummary(token, updatedBooking.id));
+        await refreshBookingPaymentState(updatedBooking.id);
       } else {
         closeModal();
       }
     } catch (caught) {
-      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to update booking.");
+      const isResponseAction = action === "accept" || action === "reject";
+      const isBookingStateConflict = caught instanceof ApiError && isResponseAction && [400, 403].includes(caught.status);
+      if (isBookingStateConflict) {
+        setActiveActionForm(null);
+        try {
+          await marketplace.refresh();
+          await refreshBookingPaymentState(selectedBooking.id);
+        } catch {
+          // Keep the server error visible if the refresh itself cannot complete.
+        }
+        setActionOpen(true);
+        setActionError(`${caught.message} The latest booking status is now shown.`);
+      } else {
+        setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to update booking.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1011,8 +1081,7 @@ async function handleCounteroffer() {
     setActionError(null);
     try {
       await api.verifyPaystackPayment(token, selectedBooking.id, paystackCheckout.reference);
-      const summary = await api.bookingPaymentSummary(token, selectedBooking.id);
-      setPaymentSummary(summary);
+      await refreshBookingPaymentState(selectedBooking.id);
       setPaystackCheckout(null);
       await marketplace.refresh();
     } catch (caught) {
@@ -1029,6 +1098,8 @@ async function handleCounteroffer() {
     setReviewOpen(false);
     setActiveActionForm(null);
     setSelectedBookingId(null);
+    setSelectedBookingSnapshot(null);
+    setLoadingSelectedBooking(false);
     setPaymentSummary(null);
     setPaystackCheckout(null);
     setBookingReviews([]);
@@ -1279,7 +1350,8 @@ const styles = StyleSheet.create({
   detailScreen: {
     flex: 1,
     backgroundColor: theme.semanticColors.background,
-    padding: theme.layout.screenPadding,
+    paddingHorizontal: 0,
+    paddingTop: theme.spacing[4],
     gap: theme.spacing[4],
   },
   detailBackButton: {
@@ -1436,6 +1508,14 @@ const styles = StyleSheet.create({
     gap: theme.spacing[2],
     marginTop: theme.spacing[2],
   },
+  paymentActionsCard: {
+    borderRadius: theme.radius.lg,
+    padding: theme.spacing[4],
+    backgroundColor: theme.semanticColors.infoSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.teal[300],
+    gap: theme.spacing[3],
+  },
   paymentLine: {
     fontFamily: theme.typography.fontFamily.body,
     fontSize: theme.typography.size.sm,
@@ -1561,7 +1641,11 @@ const styles = StyleSheet.create({
     gap: theme.spacing[3],
   },
   inlineActionRow: {
+    flexDirection: "row",
     gap: theme.spacing[3],
+  },
+  inlineActionItem: {
+    flex: 1,
   },
   actionFormOverlay: {
     flex: 1,
@@ -1570,7 +1654,7 @@ const styles = StyleSheet.create({
   actionFormSheet: {
     flex: 1,
     backgroundColor: theme.semanticColors.background,
-    paddingHorizontal: theme.layout.screenPadding,
+    paddingHorizontal: 0,
     paddingTop: theme.spacing[6],
     paddingBottom: theme.spacing[8],
     gap: theme.spacing[4],

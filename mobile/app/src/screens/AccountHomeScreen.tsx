@@ -14,8 +14,7 @@ type AccountHomeScreenProps = {
   capabilities: Capability[];
   currentUser: UserSummary;
   marketplace: ReturnType<typeof useMarketplaceData>;
-  token: string;
-  onCapabilityAdded: (user: UserSummary) => void;
+  onCreateCapability: (capability: Capability) => void;
   onOpenProfile: () => void;
   onWorkspacePress: () => void;
 };
@@ -25,8 +24,7 @@ export function AccountHomeScreen({
   capabilities,
   currentUser,
   marketplace,
-  token,
-  onCapabilityAdded,
+  onCreateCapability,
   onOpenProfile,
   onWorkspacePress,
 }: AccountHomeScreenProps) {
@@ -49,7 +47,7 @@ export function AccountHomeScreen({
               Welcome, {currentUser.username}. Browse public opportunities and profiles, then create a workspace when you are ready.
             </Text>
           </LinearGradient>
-          <WorkspaceSetupPanel token={token} capabilities={capabilities} categories={marketplace.categories} onCapabilityAdded={onCapabilityAdded} />
+          <WorkspaceSetupPanel capabilities={capabilities} categories={marketplace.categories} onCreateCapability={onCreateCapability} />
           <View style={styles.publicSection}>
             <Text style={styles.sectionTitle}>{activeTab === "gigs" ? "Public opportunities" : "Explore the marketplace"}</Text>
             <Text style={styles.sectionBody}>

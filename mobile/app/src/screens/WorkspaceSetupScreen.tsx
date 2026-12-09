@@ -1,11 +1,11 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
 
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { Capability, TalentCategory, UserSummary } from "../services/api/types";
-import { CapabilitySetupModal, CapabilitySetupPayload } from "../components/CapabilitySetupModal";
+import { CapabilitySetupPayload, CapabilitySetupScreen } from "../components/CapabilitySetupScreen";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { Screen } from "../components/Screen";
 import { theme } from "../theme/theme";
@@ -17,26 +17,9 @@ type WorkspaceSetupProps = {
   onCapabilityAdded: (user: UserSummary) => void;
 };
 
-export function WorkspaceSetupPanel({ token, capabilities, categories = [], onCapabilityAdded }: WorkspaceSetupProps) {
-  const [loadingCapability, setLoadingCapability] = useState<Capability | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [setupCapability, setSetupCapability] = useState<Capability | null>(null);
+export function WorkspaceSetupPanel({ capabilities, categories = [], onCreateCapability }: WorkspaceSetupPanelProps) {
   const [capabilityMenuOpen, setCapabilityMenuOpen] = useState(false);
   const [selectedCapability, setSelectedCapability] = useState<Capability>("talent");
-
-  async function createProfile(capability: Capability, payload: CapabilitySetupPayload) {
-    setLoadingCapability(capability);
-    setError(null);
-    try {
-      const user = await api.addCapability(token, capability, payload);
-      onCapabilityAdded(user);
-      setSetupCapability(null);
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to create this profile.");
-    } finally {
-      setLoadingCapability(null);
-    }
-  }
 
   return (
     <View style={styles.setupPanel}>
@@ -96,67 +79,57 @@ export function WorkspaceSetupPanel({ token, capabilities, categories = [], onCa
         ) : null}
         <PrimaryButton
           label={capabilities.includes(selectedCapability) ? "Profile already created" : `Create ${selectedCapability} profile`}
-          disabled={capabilities.includes(selectedCapability) || Boolean(loadingCapability)}
-          onPress={() => setSetupCapability(selectedCapability)}
+          disabled={capabilities.includes(selectedCapability)}
+          onPress={() => onCreateCapability(selectedCapability)}
         />
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <CapabilitySetupModal
-        visible={Boolean(setupCapability)}
+    </View>
+  );
+}
+
+type WorkspaceSetupPanelProps = {
+  capabilities: Capability[];
+  categories?: TalentCategory[];
+  onCreateCapability: (capability: Capability) => void;
+};
+
+export function WorkspaceSetupScreen({ token, capabilities, categories = [], onCapabilityAdded }: WorkspaceSetupProps) {
+  const [setupCapability, setSetupCapability] = useState<Capability | null>(null);
+  const [loadingCapability, setLoadingCapability] = useState<Capability | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function createProfile(capability: Capability, payload: CapabilitySetupPayload) {
+    setLoadingCapability(capability);
+    setError(null);
+    try {
+      const user = await api.addCapability(token, capability, payload);
+      onCapabilityAdded(user);
+      setSetupCapability(null);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to create this profile.");
+    } finally {
+      setLoadingCapability(null);
+    }
+  }
+
+  if (setupCapability) {
+    return (
+      <CapabilitySetupScreen
         capability={setupCapability}
         categories={categories}
         submitting={Boolean(loadingCapability)}
         error={error}
-        onClose={() => {
+        onBack={() => {
           if (!loadingCapability) {
             setSetupCapability(null);
             setError(null);
           }
         }}
-        onSubmit={(payload) => {
-          if (setupCapability) void createProfile(setupCapability, payload);
-        }}
+        onSubmit={(payload) => void createProfile(setupCapability, payload)}
       />
-    </View>
-  );
-}
+    );
+  }
 
-function WorkspaceOption({
-  capability,
-  title,
-  description,
-  exists,
-  loading,
-  onPress,
-}: {
-  capability: Capability;
-  title: string;
-  description: string;
-  exists: boolean;
-  loading: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable onPress={onPress} disabled={exists || loading} style={[styles.option, exists ? styles.optionReady : undefined]}>
-      <View style={[styles.optionIcon, capability === "talent" ? styles.optionIconTalent : styles.optionIconOrganizer]}>
-        <MaterialCommunityIcons
-          name={capability === "talent" ? "music-note-outline" : "briefcase-outline"}
-          size={21}
-          color={capability === "talent" ? theme.semanticColors.textOnDark : theme.colors.ink[950]}
-        />
-      </View>
-      <View style={styles.optionCopy}>
-        <Text style={styles.optionTitle}>{title}</Text>
-        <Text style={styles.optionDescription}>{description}</Text>
-      </View>
-      <Text style={[styles.optionAction, exists ? styles.optionReadyLabel : undefined]}>
-        {exists ? "Ready" : loading ? "Creating..." : "Create"}
-      </Text>
-    </Pressable>
-  );
-}
-
-export function WorkspaceSetupScreen({ token, capabilities, categories = [], onCapabilityAdded }: WorkspaceSetupProps) {
   return (
     <Screen>
       <View style={styles.screenHeader}>
@@ -166,7 +139,8 @@ export function WorkspaceSetupScreen({ token, capabilities, categories = [], onC
         <Text style={styles.screenHeaderTitle}>Set up your account</Text>
       </View>
       <Text style={styles.screenLead}>You can explore first, then create the workspace that matches what you want to do.</Text>
-      <WorkspaceSetupPanel token={token} capabilities={capabilities} categories={categories} onCapabilityAdded={onCapabilityAdded} />
+      <WorkspaceSetupPanel capabilities={capabilities} categories={categories} onCreateCapability={setSetupCapability} />
+      {error ? <Text style={styles.error}>{error}</Text> : null}
       <View style={styles.exploreCard}>
         <MaterialCommunityIcons name="compass-outline" size={22} color={theme.semanticColors.primary} />
         <View style={styles.exploreCopy}>

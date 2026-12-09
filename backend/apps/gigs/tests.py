@@ -211,6 +211,44 @@ class GigInvitationFlowTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("accept the invitation", str(response.data))
 
+    def test_conversion_requires_a_complete_payment_split(self):
+        interest = GigInterest.objects.create(
+            gig=self.gig,
+            talent=self.talent,
+            talent_profile=self.talent.talent_profile,
+            initiated_by=GigInterest.InitiatedBy.ORGANIZER,
+            status=GigInterest.Status.INVITE_ACCEPTED,
+        )
+        self.client.force_authenticate(self.organizer)
+
+        response = self.client.post(
+            f"/api/v1/gigs/interests/{interest.id}/convert-to-booking/",
+            {"quoted_amount": "500.00", "deposit_amount": "200.00"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("balance_amount", response.data)
+
+    def test_conversion_rejects_a_mismatched_payment_split(self):
+        interest = GigInterest.objects.create(
+            gig=self.gig,
+            talent=self.talent,
+            talent_profile=self.talent.talent_profile,
+            initiated_by=GigInterest.InitiatedBy.ORGANIZER,
+            status=GigInterest.Status.INVITE_ACCEPTED,
+        )
+        self.client.force_authenticate(self.organizer)
+
+        response = self.client.post(
+            f"/api/v1/gigs/interests/{interest.id}/convert-to-booking/",
+            {"quoted_amount": "500.00", "deposit_amount": "200.00", "balance_amount": "200.00"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("add up to the quoted amount", str(response.data))
+
     def test_organizer_cannot_book_interested_talent_without_invitation_acceptance(self):
         interest = GigInterest.objects.create(
             gig=self.gig,

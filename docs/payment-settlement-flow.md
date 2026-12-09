@@ -49,11 +49,11 @@ Request body:
   "recipient_type": "mobile_money",
   "display_name": "Talent name",
   "account_number": "233200000000",
-  "bank_code": "provider-code"
+  "provider_id": "provider-id-from-the-platform-catalog"
 }
 ```
 
-The backend sends the details to Paystack, stores the returned recipient code, and never returns the raw account number to the mobile app.
+The mobile app receives provider names from the backend catalog. The backend resolves the provider code, sends the details to Paystack, stores the returned recipient code, and never returns the raw account number to the mobile app.
 
 ### Paystack webhook
 

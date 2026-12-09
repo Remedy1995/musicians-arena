@@ -6,11 +6,11 @@ import { UserRole } from "../AppShell";
 import { DateTimeField } from "../components/DateTimeField";
 import { AppModal } from "../components/AppModal";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
-import { GigDetailItem, GigInterestItem, GigListItem, TalentListItem, UserSummary } from "../services/api/types";
+import { GigDetailItem, GigInterestItem, GigListItem, TalentDetailItem, TalentListItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { GigCard } from "../components/GigCard";
-import { CompactStatusMenu } from "../components/CompactStatusMenu";
+import { FilterDropdown } from "../components/FilterDropdown";
 import { PageHeader } from "../components/PageHeader";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { ProfileAvatar } from "../components/ProfileAvatar";
@@ -18,7 +18,6 @@ import { Screen } from "../components/Screen";
 import { SectionHeader } from "../components/SectionHeader";
 import { SecondaryButton } from "../components/SecondaryButton";
 import { TextField } from "../components/TextField";
-import { ModalCloseButton } from "../components/ModalCloseButton";
 import { ModalSurface } from "../components/ModalSurface";
 import { theme } from "../theme/theme";
 
@@ -36,10 +35,11 @@ type GigsScreenProps = {
   focusedGigId: string | null;
   setFocusedGigId: (gigId: string | null) => void;
   onWorkspacePress?: () => void;
+  onStackedDetailChange?: (open: boolean) => void;
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
 
-export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGigId, setFocusedGigId, onWorkspacePress, setFocusedConversationId, setFocusedBookingId }: GigsScreenProps) {
+export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGigId, setFocusedGigId, onWorkspacePress, onStackedDetailChange, setFocusedConversationId, setFocusedBookingId }: GigsScreenProps) {
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingGigId, setEditingGigId] = useState<string | null>(null);
   const [deleteGigTarget, setDeleteGigTarget] = useState<GigListItem | null>(null);
@@ -56,6 +56,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
   const [activeApplicantTab, setActiveApplicantTab] = useState<"interested" | "shortlisted" | "invited" | "accepted" | "declined">("interested");
   const [invitationResponding, setInvitationResponding] = useState(false);
   const [profileTarget, setProfileTarget] = useState<GigInterestItem | null>(null);
+  const [viewedTalentDetail, setViewedTalentDetail] = useState<TalentDetailItem | null>(null);
   const [decisionTarget, setDecisionTarget] = useState<{
     interest: GigInterestItem;
     status: "shortlisted" | "invited" | "declined";
@@ -67,6 +68,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
     balanceAmount: "",
     notes: "",
   });
+  const [convertDepositCustomized, setConvertDepositCustomized] = useState(false);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -100,11 +102,24 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
     const unique = new Map(scoped.map((gig) => [gig.id, gig]));
     return Array.from(unique.values());
   }, [marketplace.gigs, marketplace.myGigs, role]);
-  const openGigCount = renderedGigs.filter((gig) => gig.status === "open" && gig.is_available).length;
+  const organizerGigCount = marketplace.myGigsCount;
   const viewedTalentProfile = useMemo<TalentListItem | null>(() => {
     if (!profileTarget) return null;
     return marketplace.talents.find((talent) => talent.user_id === profileTarget.talent_id) ?? null;
   }, [marketplace.talents, profileTarget]);
+
+  useEffect(() => {
+    if (!profileTarget) {
+      setViewedTalentDetail(null);
+      return;
+    }
+    void api.talentDetail(profileTarget.talent_id, token).then(setViewedTalentDetail).catch(() => setViewedTalentDetail(null));
+  }, [profileTarget, token]);
+
+  useEffect(() => {
+    onStackedDetailChange?.(composerOpen || interestOpen || organizerGigOpen || Boolean(selectedInterest) || Boolean(profileTarget));
+    return () => onStackedDetailChange?.(false);
+  }, [composerOpen, interestOpen, onStackedDetailChange, organizerGigOpen, profileTarget, selectedInterest]);
 
   useEffect(() => {
     if (!focusedGigId) return;
@@ -152,7 +167,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
       case "invited":
         return {
           title: "Invite this talent?",
-          body: "This signals that you want to move forward and usually leads into direct booking or messaging.",
+          body: "This sends an invitation. The talent must accept it before you can create a booking offer.",
         };
       case "declined":
         return {
@@ -176,8 +191,16 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
       await marketplace.refresh();
     } catch (caught) {
       const message = caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to update this invitation.";
-      if (message.toLowerCase().includes("already been accepted")) {
+      const normalizedMessage = message.toLowerCase();
+      if (normalizedMessage.includes("already been accepted") || normalizedMessage.includes("no longer available") || normalizedMessage.includes("no longer available for a response")) {
         await marketplace.refresh();
+        if (selectedGigId) {
+          try {
+            setGigDetail(await api.gigDetail(token, selectedGigId));
+          } catch {
+            // The refreshed gig list remains the source of truth if the detail request races the update.
+          }
+        }
         setInterestError(null);
       } else {
         setInterestError(message);
@@ -211,10 +234,11 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
     return groups;
   }, [gigDetail]);
   const activeTabInterests = groupedInterests[activeApplicantTab];
+  const hasAcceptedInvitation = Boolean(gigDetail?.interests.some((interest) => interest.status === "invite_accepted"));
 
   return (
     <Screen>
-      {!interestOpen && !organizerGigOpen ? <>
+      {!interestOpen && !organizerGigOpen && !composerOpen ? <>
       <PageHeader
         title={role === "client" ? "My gigs" : "Available gigs"}
         body={
@@ -259,12 +283,12 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
       <View style={styles.section}>
         <SectionHeader
           title={role === "client" ? "Posted opportunities" : "Recommended gigs"}
-          action={role === "client" ? `${openGigCount} open` : undefined}
+          action={role === "client" ? `${organizerGigCount} posted` : undefined}
         />
         <View style={styles.list}>
           {renderedGigs.map((gig) => (
             <View key={gig.id} style={styles.gigListItem}>
-              <Pressable
+              <GigCard
                 onPress={() => {
                   if (role === "talent") {
                     setSelectedGigId(gig.id);
@@ -280,10 +304,8 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                     void openOrganizerGig(gig.id);
                   }
                 }}
-              >
-                <GigCard
-                  title={gig.title}
-                  venue={[gig.city, gig.region].filter(Boolean).join(", ")}
+                title={gig.title}
+                venue={[gig.city, gig.region].filter(Boolean).join(", ")}
                   timing={gig.start_time ? `${gig.event_date} at ${gig.start_time.slice(0, 5)}` : gig.event_date}
                   budget={gig.budget_min && gig.budget_max ? `${gig.currency_code} ${Number(gig.budget_min).toLocaleString()} - ${Number(gig.budget_max).toLocaleString()}` : "Budget open"}
                   urgency={gig.is_urgent ? "Urgent" : gig.availability_label}
@@ -299,20 +321,19 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                         ? "This gig already has your response on record."
                         : "Tap to review details and show interest."
                   }
-                />
-              </Pressable>
-              {role === "client" ? (
-                <View style={styles.gigActions}>
-                  <Pressable onPress={() => void openEditGig(gig)} style={styles.gigActionButton} accessibilityRole="button">
-                    <MaterialCommunityIcons name="pencil-outline" size={16} color={theme.semanticColors.primary} />
-                    <Text style={styles.gigActionLabel}>Edit</Text>
-                  </Pressable>
-                  <Pressable onPress={() => void openDeleteGig(gig.id)} style={[styles.gigActionButton, styles.gigDeleteButton]} accessibilityRole="button">
-                    <MaterialCommunityIcons name="trash-can-outline" size={16} color={theme.colors.ember[600]} />
-                    <Text style={[styles.gigActionLabel, styles.gigDeleteLabel]}>Delete</Text>
-                  </Pressable>
-                </View>
-              ) : null}
+                  footer={role === "client" ? (
+                    <View style={styles.gigActions}>
+                      <Pressable onPress={() => void openEditGig(gig)} style={styles.gigActionButton} accessibilityRole="button">
+                        <MaterialCommunityIcons name="pencil-outline" size={16} color={theme.semanticColors.primary} />
+                        <Text style={styles.gigActionLabel}>Edit</Text>
+                      </Pressable>
+                      <Pressable onPress={() => void openDeleteGig(gig.id)} style={[styles.gigActionButton, styles.gigDeleteButton]} accessibilityRole="button">
+                        <MaterialCommunityIcons name="trash-can-outline" size={16} color={theme.colors.ember[600]} />
+                        <Text style={[styles.gigActionLabel, styles.gigDeleteLabel]}>Delete</Text>
+                      </Pressable>
+                    </View>
+                  ) : undefined}
+              />
             </View>
           ))}
           {!marketplace.loading && role === "client" && renderedGigs.length === 0 ? (
@@ -325,29 +346,36 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
           ) : null}
           {role === "talent" && marketplace.gigsNextPage ? (
             <SecondaryButton
-              label="Load more opportunities"
+              label={marketplace.loadingMoreGigs ? "Loading opportunities..." : "Load more opportunities"}
+              disabled={marketplace.loadingMoreGigs}
               onPress={() => {
                 void marketplace.loadMoreGigs();
               }}
             />
           ) : null}
           {role === "client" && marketplace.myGigsNextPage ? (
-            <SecondaryButton label="Load more opportunities" onPress={() => void marketplace.loadMoreMyGigs()} />
+            <SecondaryButton
+              label={marketplace.loadingMoreMyGigs ? "Loading opportunities..." : "Load more opportunities"}
+              disabled={marketplace.loadingMoreMyGigs}
+              onPress={() => void marketplace.loadMoreMyGigs()}
+            />
           ) : null}
           {marketplace.error ? <Text style={styles.error}>{marketplace.error}</Text> : null}
         </View>
       </View>
       </> : null}
 
-      <AppModal animationType="slide" visible={composerOpen} onRequestClose={() => setComposerOpen(false)}>
-        <ModalSurface style={styles.modalScreen}>
+      {composerOpen ? (
+        <View style={styles.detailScreen}>
           <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleGroup}>
               <View style={styles.modalAccentBar} />
               <Text style={styles.modalTitle}>{editingGigId ? "Edit gig" : "Create a gig"}</Text>
             </View>
-            <ModalCloseButton onPress={() => setComposerOpen(false)} accessibilityLabel="Close gig creation" />
+            <Pressable onPress={() => setComposerOpen(false)} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to gigs">
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
           </View>
           <ScrollView
             showsVerticalScrollIndicator={false}
@@ -366,12 +394,8 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                 helperText="Pick the date for the program or event."
               />
               <View style={styles.timeRow}>
-                <View style={styles.timeField}>
-                  <DateTimeField label="Start time" mode="time" value={form.startTime} onChange={(value) => setForm((current) => ({ ...current, startTime: value }))} helperText="Required" />
-                </View>
-                <View style={styles.timeField}>
-                  <DateTimeField label="End time" mode="time" value={form.endTime} onChange={(value) => setForm((current) => ({ ...current, endTime: value }))} helperText="Optional" />
-                </View>
+                <DateTimeField label="Start time" mode="time" value={form.startTime} onChange={(value) => setForm((current) => ({ ...current, startTime: value }))} helperText="Required" />
+                <DateTimeField label="End time" mode="time" value={form.endTime} onChange={(value) => setForm((current) => ({ ...current, endTime: value }))} helperText="Optional" />
               </View>
             </View>
             <View style={styles.fieldGroupCard}>
@@ -486,8 +510,8 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
             <View style={styles.formBottomSpacer} />
           </ScrollView>
           </KeyboardAvoidingView>
-        </ModalSurface>
-      </AppModal>
+        </View>
+      ) : null}
 
       <AppModal
         transparent
@@ -743,7 +767,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
               <Text style={styles.helperSubtext}>
                 {gigDetail.city}, {gigDetail.region} • {gigDetail.event_date}
               </Text>
-              <CompactStatusMenu
+              <FilterDropdown
                 options={[
                   { key: "interested", label: "Interested" },
                   { key: "shortlisted", label: "Shortlisted" },
@@ -754,6 +778,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                 selectedKey={activeApplicantTab}
                 onChange={(key) => setActiveApplicantTab(key as typeof activeApplicantTab)}
                 headerLabel="Browse applicants"
+                menuTitle="All applicant statuses"
               />
               {gigDetail.interests.length === 0 ? <Text style={styles.helperSubtext}>No interests yet for this gig.</Text> : null}
               {gigDetail.interests.length > 0 ? (
@@ -782,6 +807,12 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       </View>
                       <Text style={styles.interestNote}>{interest.note || "No note provided."}</Text>
                       {interest.status === "interested" || interest.status === "shortlisted" ? (
+                        hasAcceptedInvitation ? (
+                          <View style={styles.decisionLockedCard}>
+                            <Text style={styles.decisionLockedTitle}>Gig reserved</Text>
+                            <Text style={styles.decisionLockedBody}>Another talent accepted this invitation. This applicant cannot be invited to the gig.</Text>
+                          </View>
+                        ) : (
                         <View style={styles.decisionRow}>
                           {interest.status === "interested" ? (
                             <Pressable
@@ -808,10 +839,11 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                             <Text style={[styles.decisionButtonLabel, styles.decisionButtonLabelDark]}>Decline</Text>
                           </Pressable>
                         </View>
+                        )
                       ) : (
                         <View style={styles.decisionLockedCard}>
                           <Text style={styles.decisionLockedTitle}>
-                            {interest.status === "shortlisted"
+                          {interest.status === "shortlisted"
                               ? "Talent shortlisted"
                               : interest.status === "invited"
                                 ? "Invitation sent"
@@ -845,15 +877,22 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                               <Text style={styles.convertBookingButtonLabelMuted}>Booked</Text>
                             </View>
                           ) : (
-                            <Pressable
-                              style={styles.convertBookingButton}
-                              onPress={() => {
-                                setSelectedInterest(interest);
-                                setConvertForm(buildConvertForm(interest.proposed_amount || ""));
-                              }}
-                            >
-                              <Text style={styles.convertBookingButtonLabel}>Book</Text>
-                            </Pressable>
+                            interest.status === "invited" ? (
+                              <View style={[styles.convertBookingButton, styles.convertBookingButtonDisabled]}>
+                                <Text style={styles.convertBookingButtonLabelMuted}>Waiting for acceptance</Text>
+                              </View>
+                            ) : (
+                              <Pressable
+                                style={styles.convertBookingButton}
+                                onPress={() => {
+                                  setSelectedInterest(interest);
+                                  setConvertDepositCustomized(false);
+                                  setConvertForm(buildConvertForm(interest.proposed_amount || ""));
+                                }}
+                              >
+                                <Text style={styles.convertBookingButtonLabel}>Book</Text>
+                              </Pressable>
+                            )
                           )
                         ) : null}
                       </View>
@@ -870,65 +909,71 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
         </View>
       ) : null}
 
-      <AppModal
-        animationType="fade"
-        transparent
-        visible={Boolean(selectedInterest)}
-        onRequestClose={() => {
-          setSelectedInterest(null);
-          setOrganizerGigOpen(true);
-        }}
-      >
-        <ModalSurface style={styles.convertOverlay}>
+      {selectedInterest ? (
+        <View style={styles.detailScreen}>
           <View style={styles.convertModal}>
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleGroup}>
                 <View style={styles.modalAccentBar} />
                 <Text style={styles.modalTitle}>Booking offer</Text>
               </View>
-              <ModalCloseButton
+              <Pressable
                 onPress={() => {
                   setSelectedInterest(null);
                   setOrganizerGigOpen(true);
                 }}
-                accessibilityLabel="Close booking offer"
-              />
+                style={styles.detailBackButton}
+                accessibilityRole="button"
+                accessibilityLabel="Back to applicants"
+              >
+                <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+              </Pressable>
             </View>
             {selectedInterest ? (
               <ScrollView contentContainerStyle={styles.convertModalContent}>
                 <View style={styles.convertCard}>
                   <Text style={styles.interestName}>Create booking offer for {selectedInterest.display_name || selectedInterest.talent_username}</Text>
                   <Text style={styles.convertIntro}>
-                    This creates a formal service offer. The talent can accept it, counter it, or decline it before the booking moves forward.
+                    Send the amount and payment split in one offer. The talent can accept, counter, or decline these terms before booking moves forward.
                   </Text>
-                  <View style={styles.convertSummaryCard}>
-                    <Text style={styles.convertSummaryLabel}>Engagement model</Text>
-                    <Text style={styles.convertSummaryValue}>Single event booking</Text>
-                    <Text style={styles.convertSummaryBody}>
-                      Organizer sends offer terms, talent reviews them, then both sides continue through booking acceptance and event execution.
-                    </Text>
-                  </View>
                   <TextField
                     label="Quoted amount"
                     value={convertForm.quotedAmount}
-                    onChangeText={(value) => setConvertForm((current) => syncConvertAmounts({ ...current, quotedAmount: value }))}
+                    onChangeText={(value) => {
+                      setGigDetailError(null);
+                      setConvertForm((current) => syncQuoteAmount({ ...current, quotedAmount: value }, !convertDepositCustomized));
+                    }}
                     keyboardType="phone-pad"
                     helperText="Total amount you are offering for this engagement."
                   />
                   <TextField
                     label="Deposit amount"
                     value={convertForm.depositAmount}
-                    onChangeText={(value) => setConvertForm((current) => syncConvertAmounts({ ...current, depositAmount: value }))}
+                    onChangeText={(value) => {
+                      setGigDetailError(null);
+                      setConvertDepositCustomized(true);
+                      setConvertForm((current) => syncDepositAmount({ ...current, depositAmount: value }));
+                    }}
                     keyboardType="phone-pad"
-                    helperText="Amount expected upfront to secure the booking."
+                    helperText="Suggested 40% upfront; it updates with the quote until you change it."
                   />
                   <TextField
                     label="Balance amount"
                     value={convertForm.balanceAmount}
-                    onChangeText={(value) => setConvertForm((current) => ({ ...current, balanceAmount: value }))}
+                    onChangeText={() => undefined}
+                    editable={false}
                     keyboardType="phone-pad"
-                    helperText="Remaining amount after the deposit."
+                    helperText="Calculated automatically as quoted amount minus deposit."
                   />
+                  {convertForm.quotedAmount && convertForm.depositAmount && convertForm.balanceAmount ? (
+                    <View style={styles.convertSummaryCard}>
+                      <Text style={styles.convertSummaryLabel}>Payment split</Text>
+                      <Text style={styles.convertSummaryValue}>
+                        GHS {convertForm.depositAmount} deposit + GHS {convertForm.balanceAmount} balance
+                      </Text>
+                      <Text style={styles.convertSummaryBody}>Total: GHS {convertForm.quotedAmount}. The split must equal the quoted amount.</Text>
+                    </View>
+                  ) : null}
                   <TextField
                     label="Booking notes"
                     value={convertForm.notes}
@@ -946,8 +991,8 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
               </ScrollView>
             ) : null}
           </View>
-        </ModalSurface>
-      </AppModal>
+        </View>
+      ) : null}
 
       <AppModal
         transparent
@@ -1055,6 +1100,29 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       ? `Typical range: from GHS ${Number(viewedTalentProfile.fixed_price_min).toLocaleString()}`
                       : "Pricing available on request"}
                 </Text>
+                {viewedTalentDetail?.contact && (viewedTalentDetail.contact.phone || viewedTalentDetail.contact.email) ? (
+                  <View style={styles.profileContactCard}>
+                    <Text style={styles.profilePreviewSectionTitle}>Contact details</Text>
+                    {viewedTalentDetail.contact.phone ? <Text style={styles.profilePreviewMeta}>Phone: {formatPhone(viewedTalentDetail.contact.phone)}</Text> : null}
+                    {viewedTalentDetail.contact.email ? <Text style={styles.profilePreviewMeta}>Email: {viewedTalentDetail.contact.email}</Text> : null}
+                  </View>
+                ) : null}
+                {viewedTalentDetail?.media?.length ? (
+                  <View style={styles.profilePortfolioCard}>
+                    <Text style={styles.profilePreviewSectionTitle}>Portfolio</Text>
+                    <Text style={styles.profilePreviewMeta}>{viewedTalentDetail.media.length} sample{viewedTalentDetail.media.length === 1 ? "" : "s"} available</Text>
+                    {viewedTalentDetail.media.slice(0, 4).map((media) => (
+                      <View key={media.id} style={styles.profilePortfolioRow}>
+                        <MaterialCommunityIcons
+                          name={media.media_type === "video" ? "play-circle-outline" : media.media_type === "audio" ? "waveform" : "image-outline"}
+                          size={18}
+                          color={theme.semanticColors.primary}
+                        />
+                        <Text style={styles.profilePreviewMeta} numberOfLines={1}>{media.title || `${media.media_type} sample`}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
               </View>
             ) : (
               <Text style={styles.helperSubtext}>Talent profile details are not available yet.</Text>
@@ -1195,28 +1263,55 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
   }
 }
 
-function syncConvertAmounts(form: { quotedAmount: string; depositAmount: string; balanceAmount: string; notes: string }) {
+const DEFAULT_DEPOSIT_RATIO = 0.4;
+
+type ConvertForm = {
+  quotedAmount: string;
+  depositAmount: string;
+  balanceAmount: string;
+  notes: string;
+};
+
+function syncQuoteAmount(form: ConvertForm, useSuggestedDeposit: boolean) {
+  if (!form.quotedAmount.trim()) {
+    return { ...form, depositAmount: "", balanceAmount: "" };
+  }
+
+  const quoted = Number(form.quotedAmount);
+  const depositAmount = useSuggestedDeposit
+    ? Number.isFinite(quoted) && quoted > 0
+      ? formatAmount(quoted * DEFAULT_DEPOSIT_RATIO)
+      : ""
+    : form.depositAmount;
+  return syncDepositAmount({ ...form, depositAmount });
+}
+
+function syncDepositAmount(form: ConvertForm) {
   const quoted = Number(form.quotedAmount);
   const deposit = Number(form.depositAmount);
 
-  if (!Number.isNaN(quoted) && !Number.isNaN(deposit) && form.quotedAmount && form.depositAmount) {
+  if (Number.isFinite(quoted) && Number.isFinite(deposit) && form.quotedAmount && form.depositAmount && deposit <= quoted) {
     const remaining = quoted - deposit;
     return {
       ...form,
-      balanceAmount: remaining >= 0 ? String(remaining) : form.balanceAmount,
+      balanceAmount: formatAmount(remaining),
     };
   }
 
-  return form;
+  return { ...form, balanceAmount: "" };
 }
 
 function buildConvertForm(quotedAmount: string) {
-  return syncConvertAmounts({
+  return syncQuoteAmount({
     quotedAmount,
-    depositAmount: quotedAmount ? String(Math.round(Number(quotedAmount) * 0.4 * 100) / 100) : "",
+    depositAmount: quotedAmount ? formatAmount(Number(quotedAmount) * DEFAULT_DEPOSIT_RATIO) : "",
     balanceAmount: "",
     notes: "",
-  });
+  }, true);
+}
+
+function formatAmount(value: number) {
+  return Number.isFinite(value) ? String(Math.round(value * 100) / 100) : "";
 }
 
 function formatPhone(phone: string) {
@@ -1276,8 +1371,8 @@ const styles = StyleSheet.create({
   },
   detailScreen: {
     flex: 1,
+    minHeight: 700,
     backgroundColor: theme.semanticColors.background,
-    paddingHorizontal: theme.layout.screenPadding,
     paddingTop: theme.spacing[4],
   },
   detailBackButton: {
@@ -1367,11 +1462,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   timeRow: {
-    flexDirection: "row",
+    flexDirection: "column",
     gap: theme.spacing[3],
-  },
-  timeField: {
-    flex: 1,
   },
   formBottomSpacer: {
     height: theme.spacing[4],
@@ -1571,7 +1663,7 @@ const styles = StyleSheet.create({
   convertModal: {
     flex: 1,
     backgroundColor: theme.semanticColors.background,
-    padding: theme.layout.screenPadding,
+    paddingHorizontal: 0,
     paddingTop: theme.spacing[6],
     gap: theme.spacing[4],
   },
@@ -1894,5 +1986,27 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.sm,
     color: theme.colors.ember[600],
+  },
+  profileContactCard: {
+    gap: theme.spacing[1],
+    paddingTop: theme.spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: theme.semanticColors.borderSoft,
+  },
+  profilePortfolioCard: {
+    gap: theme.spacing[2],
+    paddingTop: theme.spacing[3],
+    borderTopWidth: 1,
+    borderTopColor: theme.semanticColors.borderSoft,
+  },
+  profilePreviewSectionTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textPrimary,
+  },
+  profilePortfolioRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
   },
 });

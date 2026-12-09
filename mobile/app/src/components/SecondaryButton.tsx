@@ -6,16 +6,19 @@ type SecondaryButtonProps = {
   label: string;
   onPress?: () => void;
   destructive?: boolean;
+  disabled?: boolean;
 };
 
-export function SecondaryButton({ label, onPress, destructive = false }: SecondaryButtonProps) {
+export function SecondaryButton({ label, onPress, destructive = false, disabled = false }: SecondaryButtonProps) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={disabled ? undefined : onPress}
+      accessibilityState={{ disabled }}
       style={({ pressed }) => [
         styles.button,
         destructive ? styles.buttonDestructive : undefined,
-        pressed && styles.buttonPressed,
+        disabled ? styles.buttonDisabled : undefined,
+        pressed && !disabled && styles.buttonPressed,
       ]}
     >
       <Text style={[styles.label, destructive ? styles.labelDestructive : undefined]}>{label}</Text>
@@ -36,6 +39,9 @@ const styles = StyleSheet.create({
   buttonDestructive: {
     borderColor: theme.colors.ember[300],
     backgroundColor: theme.semanticColors.dangerSoft,
+  },
+  buttonDisabled: {
+    opacity: 0.55,
   },
   buttonPressed: {
     opacity: 0.82,

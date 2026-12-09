@@ -1,23 +1,23 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useEffect, useMemo, useState } from "react";
-import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextStyle, View, useWindowDimensions } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { AppModal } from "../components/AppModal";
+import { FilterDropdown } from "../components/FilterDropdown";
 import { Screen } from "../components/Screen";
 import { SectionHeader } from "../components/SectionHeader";
 import { SecondaryButton } from "../components/SecondaryButton";
 import { TextField } from "../components/TextField";
-import { ModalCloseButton } from "../components/ModalCloseButton";
 import { ModalSurface } from "../components/ModalSurface";
 import { PageHeader } from "../components/PageHeader";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
-import { PayoutRecipient, TalentMediaItem, UserSummary } from "../services/api/types";
+import { PayoutProviderOption, PayoutRecipient, TalentMediaItem, UserSummary } from "../services/api/types";
 import { theme } from "../theme/theme";
 
 type ProfileScreenProps = {
@@ -26,6 +26,7 @@ type ProfileScreenProps = {
   token: string;
   onWorkspacePress?: () => void;
   onOpenWallet?: () => void;
+  onStackedDetailChange?: (open: boolean) => void;
   onExit: () => void;
   onSignOut: () => void;
   onNavigateTab: (tab: "discover" | "gigs" | "messages" | "bookings" | "profile") => void;
@@ -36,22 +37,22 @@ type ProfileScreenProps = {
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
 
-type ProfileCategory = "account" | "location" | "professional" | "payouts";
+type ProfileCategory = "account" | "professional" | "payouts" | "portfolio";
 
 function profileCategoryLabel(category: ProfileCategory) {
   switch (category) {
-    case "location":
-      return "Location";
     case "professional":
       return "Professional details";
     case "payouts":
       return "Payout details";
+    case "portfolio":
+      return "Portfolio";
     default:
       return "Account information";
   }
 }
 
-export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onSignOut, marketplace }: ProfileScreenProps) {
+export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOpenWallet, onStackedDetailChange, onSignOut, marketplace }: ProfileScreenProps) {
   const { width } = useWindowDimensions();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,16 +62,18 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
   const [portfolioOpen, setPortfolioOpen] = useState(false);
   const [portfolioError, setPortfolioError] = useState<string | null>(null);
   const [savingPortfolio, setSavingPortfolio] = useState(false);
-  const [savingProfilePhoto, setSavingProfilePhoto] = useState(false);
   const [localProfilePhotoUri, setLocalProfilePhotoUri] = useState<string | null>(null);
-  const [pendingProfilePhoto, setPendingProfilePhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const profilePhotoRequestRef = useRef(false);
   const [payoutRecipient, setPayoutRecipient] = useState<PayoutRecipient | null>(null);
   const [savingPayoutRecipient, setSavingPayoutRecipient] = useState(false);
+  const [payoutProviders, setPayoutProviders] = useState<PayoutProviderOption[]>([]);
+  const [payoutProviderError, setPayoutProviderError] = useState<string | null>(null);
+  const [loadingPayoutProviders, setLoadingPayoutProviders] = useState(false);
   const [payoutForm, setPayoutForm] = useState({
     recipientType: "mobile_money" as PayoutRecipient["recipient_type"],
     displayName: marketplace.me?.profile?.display_name || "",
     accountNumber: "",
-    bankCode: "",
+    providerId: "",
   });
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
@@ -158,8 +161,14 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
   }, [marketplace.me, marketplace.talentProfile, role]);
 
   useEffect(() => {
-    setProfileCategory("account");
+    setActiveSection("basic");
+    setProfileCategory(null);
   }, [role]);
+
+  useEffect(() => {
+    onStackedDetailChange?.(Boolean(profileCategory || selectedMediaId || (activeSection === "portfolio" && portfolioOpen)));
+    return () => onStackedDetailChange?.(false);
+  }, [activeSection, onStackedDetailChange, portfolioOpen, profileCategory, selectedMediaId]);
 
   useEffect(() => {
     if (marketplace.me?.profile?.profile_image_url) {
@@ -170,10 +179,44 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
   useEffect(() => {
     if (role !== "talent") {
       setPayoutRecipient(null);
+      setPayoutProviders([]);
       return;
     }
-    void api.payoutRecipient(token).then(setPayoutRecipient).catch(() => setPayoutRecipient(null));
+    void api.payoutRecipient(token).then((recipient) => {
+      setPayoutRecipient(recipient);
+      if (recipient) {
+        setPayoutForm((current) => ({
+          ...current,
+          recipientType: recipient.recipient_type,
+          displayName: recipient.display_name || current.displayName,
+          providerId: recipient.provider_id,
+        }));
+      }
+    }).catch(() => setPayoutRecipient(null));
   }, [role, token]);
+
+  useEffect(() => {
+    if (role !== "talent") return;
+    let active = true;
+    setLoadingPayoutProviders(true);
+    setPayoutProviderError(null);
+    void api.payoutProviders(token, payoutForm.recipientType)
+      .then((providers) => {
+        if (active) setPayoutProviders(providers);
+      })
+      .catch((caught) => {
+        if (active) {
+          setPayoutProviders([]);
+          setPayoutProviderError(caught instanceof ApiError ? caught.message : "Payout providers are temporarily unavailable.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingPayoutProviders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [payoutForm.recipientType, role, token]);
 
   useEffect(() => {
     if (!payoutForm.displayName && marketplace.me?.profile?.display_name) {
@@ -186,6 +229,106 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
     const timeout = setTimeout(() => setSuccessMessage(null), 3000);
     return () => clearTimeout(timeout);
   }, [successMessage]);
+
+  if (portfolioOpen) {
+    return (
+      <Screen>
+        <View style={styles.detailScreen}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalTitleWrap}>
+              <Text style={styles.modalTitle}>Talent portfolio</Text>
+              <Text style={styles.modalSubtitle}>Add samples that help organizers trust and book you faster.</Text>
+            </View>
+            <Pressable
+              onPress={() => setPortfolioOpen(false)}
+              style={styles.detailBackButton}
+              accessibilityRole="button"
+              accessibilityLabel="Back to portfolio"
+            >
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
+            <View style={styles.entryModeRow}>
+              {([
+                ["upload", "Upload file"],
+                ["link", "Add link"],
+              ] as const).map(([mode, label]) => {
+                const selected = portfolioEntryMode === mode;
+                return (
+                  <Pressable
+                    key={mode}
+                    onPress={() => setPortfolioEntryMode(mode)}
+                    style={[styles.entryModeChip, selected ? styles.entryModeChipActive : undefined]}
+                  >
+                    <Text style={[styles.entryModeChipLabel, selected ? styles.entryModeChipLabelActive : undefined]}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TextField label="Title" value={portfolioForm.title} onChangeText={(value) => setPortfolioForm((current) => ({ ...current, title: value }))} />
+            <TextField label="Description" value={portfolioForm.description} onChangeText={(value) => setPortfolioForm((current) => ({ ...current, description: value }))} multiline />
+            <View style={styles.modalSelectorGroup}>
+              <Text style={styles.modalSelectorLabel}>Media type</Text>
+              <View style={styles.selectorRow}>
+                {(["image", "audio", "video"] as const).map((mediaType) => {
+                  const selected = portfolioForm.mediaType === mediaType;
+                  return (
+                    <Pressable
+                      key={mediaType}
+                      onPress={() => setPortfolioForm((current) => ({ ...current, mediaType }))}
+                      style={[styles.selectorChip, selected ? styles.selectorChipActive : undefined]}
+                    >
+                      <Text style={[styles.selectorChipLabel, selected ? styles.selectorChipLabelActive : undefined]}>{mediaType}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            <View style={styles.modalSelectorGroup}>
+              <Text style={styles.modalSelectorLabel}>Visibility</Text>
+              <View style={styles.selectorRow}>
+                {(["public", "private"] as const).map((visibility) => {
+                  const selected = portfolioForm.visibility === visibility;
+                  return (
+                    <Pressable
+                      key={visibility}
+                      onPress={() => setPortfolioForm((current) => ({ ...current, visibility }))}
+                      style={[styles.selectorChip, selected ? styles.selectorChipActive : undefined]}
+                    >
+                      <Text style={[styles.selectorChipLabel, selected ? styles.selectorChipLabelActive : undefined]}>{visibility}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            {portfolioEntryMode === "link" ? (
+              <TextField
+                label="Hosted media URL"
+                value={portfolioForm.storageUrl}
+                onChangeText={(value) => setPortfolioForm((current) => ({ ...current, storageUrl: value }))}
+                helperText="Use a YouTube, cloud storage, or another hosted media link."
+                keyboardType="url"
+              />
+            ) : null}
+            <View style={styles.actionStack}>
+              <PrimaryButton
+                label={savingPortfolio ? "Uploading..." : portfolioEntryMode === "link" ? "Save link" : "Upload media"}
+                onPress={() => {
+                  if (portfolioEntryMode === "link") {
+                    void handlePortfolioUrlCreate();
+                    return;
+                  }
+                  void handlePortfolioPick(portfolioForm.mediaType === "audio" ? "document" : "image");
+                }}
+              />
+            </View>
+            {portfolioError ? <Text style={styles.error}>{portfolioError}</Text> : null}
+          </ScrollView>
+        </View>
+      </Screen>
+    );
+  }
 
   if (!role) {
     return (
@@ -245,21 +388,29 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
     );
   }
 
+  const profileDisplayName = marketplace.me?.profile?.display_name || marketplace.me?.username || "Your profile";
+  const isDetailView = profileCategory !== null;
+  const profilePageTitle = isDetailView ? profileCategoryLabel(profileCategory) : "Profile";
+  const profilePageBody = isDetailView
+    ? profileCategory === "portfolio"
+      ? "Share the work that helps organizers understand your style."
+      : "Keep the details behind your workspace accurate and up to date."
+    : role === "client"
+      ? "Manage your organization, account details, and workspace preferences."
+      : "Manage your identity, professional details, and payout preferences.";
+
   return (
     <Screen>
       <PageHeader
-        title={marketplace.me?.profile?.display_name || marketplace.me?.username || "Your profile"}
-        body={
-          role === "client"
-            ? "Manage how your organization appears across bookings, gigs, and conversations."
-            : "Manage how your talent profile appears across discovery, gigs, and bookings."
-        }
+        title={profilePageTitle}
+        body={profilePageBody}
         workspaceLabel={role === "client" ? "Organizer" : "Talent"}
         onWorkspacePress={onWorkspacePress}
       />
 
-      <View style={styles.header}>
-        <View style={styles.profileHeroRow}>
+      {!isDetailView ? (
+        <>
+          <View style={styles.profileIdentity}>
           <Pressable
             onPress={() => {
               void handleProfilePhotoPick();
@@ -279,112 +430,96 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
               <MaterialCommunityIcons name="camera-outline" size={16} color={theme.semanticColors.textOnDark} />
             </View>
           </Pressable>
-          <View style={styles.avatarMeta}>
-            <Text style={styles.avatarLabel}>{role === "client" ? "Organizer profile" : "Talent profile"}</Text>
-            <Pressable
-              onPress={() => {
-                void (pendingProfilePhoto ? handleSaveProfilePhoto() : handleProfilePhotoPick());
-              }}
-              style={styles.avatarAction}
-            >
-              <Text style={styles.avatarActionLabel}>
-                {savingProfilePhoto ? "Saving..." : pendingProfilePhoto ? "Save image" : "Choose image"}
-              </Text>
-            </Pressable>
+          <View style={styles.profileIdentityCopy}>
+            <Text style={styles.profileIdentityName}>{profileDisplayName}</Text>
+            <Text style={styles.profileIdentityEmail}>{currentUser.email}</Text>
+            <View style={styles.profileIdentityBadge}>
+              <MaterialCommunityIcons name={role === "client" ? "office-building-outline" : "music-note-outline"} size={14} color={theme.semanticColors.primary} />
+              <Text style={styles.profileIdentityBadgeLabel}>{role === "client" ? "Organizer workspace" : "Talent workspace"}</Text>
+            </View>
           </View>
-        </View>
-      </View>
-
-      {onOpenWallet ? (
-        <Pressable onPress={onOpenWallet} style={styles.walletLink}>
-          <View style={styles.walletLinkIcon}>
-            <MaterialCommunityIcons name="wallet-outline" size={20} color={theme.semanticColors.primary} />
           </View>
-          <View style={styles.walletLinkCopy}>
-            <Text style={styles.walletLinkTitle}>Wallet & payouts</Text>
-            <Text style={styles.walletLinkBody}>Track received funds, pending settlement, and payout activity.</Text>
-          </View>
-          <MaterialCommunityIcons name="chevron-right" size={21} color={theme.semanticColors.textMuted} />
+        </>
+      ) : (
+        <Pressable
+          onPress={() => {
+            setActiveSection("basic");
+            setProfileCategory(null);
+          }}
+          style={styles.profileBackButton}
+          accessibilityRole="button"
+        >
+          <MaterialCommunityIcons name="arrow-left" size={19} color={theme.semanticColors.textPrimary} />
+          <Text style={styles.profileBackLabel}>Back to profile</Text>
         </Pressable>
-      ) : null}
-
-      <Pressable onPress={onSignOut} style={styles.signOutCard} accessibilityRole="button">
-        <View style={styles.signOutCardIcon}>
-          <MaterialCommunityIcons name="logout-variant" size={18} color={theme.colors.ember[600]} />
-        </View>
-        <View style={styles.walletLinkCopy}>
-          <Text style={styles.signOutCardTitle}>Sign out</Text>
-          <Text style={styles.walletLinkBody}>Leave this workspace on this device.</Text>
-        </View>
-        <MaterialCommunityIcons name="chevron-right" size={20} color={theme.colors.ember[600]} />
-      </Pressable>
-
-      {role === "talent" ? (
-        <View style={styles.segmentedControl}>
-          <Pressable
-            onPress={() => {
-              setActiveSection("basic");
-              setProfileCategory(null);
-            }}
-            style={[styles.segmentButton, activeSection === "basic" ? styles.segmentButtonActive : undefined]}
-          >
-            <Text style={[styles.segmentLabel, activeSection === "basic" ? styles.segmentLabelActive : undefined]}>
-              Basic info
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setActiveSection("portfolio");
-              setProfileCategory(null);
-            }}
-            style={[styles.segmentButton, activeSection === "portfolio" ? styles.segmentButtonActive : undefined]}
-          >
-            <Text style={[styles.segmentLabel, activeSection === "portfolio" ? styles.segmentLabelActive : undefined]}>
-              Portfolio
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
+      )}
 
       {activeSection === "basic" && profileCategory === null ? (
-        <View style={styles.profileCategoryList}>
-          {(role === "talent"
-            ? [
-                ["account", "Account information", "Name, bio, and public identity", "account-outline"],
-                ["location", "Location", "City and region", "map-marker-outline"],
-                ["professional", "Professional details", "Stage name, experience, rates, and categories", "music-note-outline"],
-                ["payouts", "Payout details", "Where approved earnings are sent", "bank-outline"],
-              ]
-            : [
-                ["account", "Organization information", "Name and public description", "office-building-outline"],
-                ["location", "Location", "Organization and contact location", "map-marker-outline"],
-              ]
-          ).map(([key, title, body, icon]) => (
-            <Pressable
-              key={key}
-              onPress={() => setProfileCategory(key as ProfileCategory)}
-              style={[styles.profileCategoryRow, profileCategory === key ? styles.profileCategoryRowActive : undefined]}
-            >
-              <View style={styles.profileCategoryIcon}>
-                <MaterialCommunityIcons name={icon as keyof typeof MaterialCommunityIcons.glyphMap} size={19} color={theme.semanticColors.primary} />
-              </View>
-              <View style={styles.profileCategoryCopy}>
-                <Text style={styles.profileCategoryTitle}>{title}</Text>
-                <Text style={styles.profileCategoryBody}>{body}</Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={20} color={theme.semanticColors.textMuted} />
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
+        <View style={styles.profileSettings}>
+          <Text style={styles.profileSettingsLabel}>Account</Text>
+          <View style={styles.profileCategoryGroup}>
+            <ProfileMenuRow
+              title={role === "client" ? "Organization information" : "Account information"}
+              body={role === "client" ? "Organization, contact, and location" : "Name, contact, and location"}
+              icon={role === "client" ? "office-building-outline" : "account-outline"}
+              onPress={() => setProfileCategory("account")}
+            />
+          </View>
 
-      {activeSection === "basic" && profileCategory !== null ? (
-        <View style={styles.profileDetailHeader}>
-          <Pressable onPress={() => setProfileCategory(null)} style={styles.profileBackButton} accessibilityRole="button">
-            <MaterialCommunityIcons name="arrow-left" size={19} color={theme.semanticColors.textPrimary} />
-            <Text style={styles.profileBackLabel}>Back to profile</Text>
-          </Pressable>
-          <Text style={styles.profileDetailTitle}>{profileCategoryLabel(profileCategory)}</Text>
+          {role === "talent" ? (
+            <>
+              <Text style={styles.profileSettingsLabel}>Work profile</Text>
+              <View style={styles.profileCategoryGroup}>
+                <ProfileMenuRow
+                  title="Professional details"
+                  body="Stage name, experience, rates, and categories"
+                  icon="music-note-outline"
+                  onPress={() => setProfileCategory("professional")}
+                />
+                <ProfileMenuRow
+                  title="Portfolio"
+                  body="Photos, audio, video, and hosted work"
+                  icon="image-multiple-outline"
+                  onPress={() => {
+                    setActiveSection("portfolio");
+                    setProfileCategory("portfolio");
+                  }}
+                />
+              </View>
+            </>
+          ) : null}
+
+          <Text style={styles.profileSettingsLabel}>Payments</Text>
+          <View style={styles.profileCategoryGroup}>
+            {onOpenWallet ? (
+              <ProfileMenuRow
+                title="Wallet & payouts"
+                body="Track received funds, pending settlement, and payout activity"
+                icon="wallet-outline"
+                onPress={onOpenWallet}
+              />
+            ) : null}
+            {role === "talent" ? (
+                <ProfileMenuRow
+                  title="Payout details"
+                  body="Where approved earnings are sent"
+                  icon="bank-outline"
+                  onPress={() => setProfileCategory("payouts")}
+                />
+            ) : null}
+          </View>
+
+          <Text style={styles.profileSettingsLabel}>Account actions</Text>
+          <View style={styles.profileCategoryGroup}>
+            <ProfileMenuRow
+              title="Sign out"
+              body="Leave this workspace on this device"
+              icon="logout-variant"
+              iconColor={theme.colors.ember[600]}
+              titleStyle={styles.profileDangerTitle}
+              onPress={onSignOut}
+            />
+          </View>
         </View>
       ) : null}
 
@@ -411,19 +546,18 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
               <>
                 <TextField label={role === "client" ? "Contact display name" : "Display name"} value={form.displayName} onChangeText={(value) => setForm((current) => ({ ...current, displayName: value }))} />
                 <TextField label="Bio" value={form.bio} onChangeText={(value) => setForm((current) => ({ ...current, bio: value }))} multiline />
-              </>
-            ) : null}
-            {profileCategory === "location" ? (
-              <>
                 {role === "client" ? (
                   <TextField
                     label="Organization location"
                     value={form.organizationLocation}
                     onChangeText={(value) => setForm((current) => ({ ...current, organizationLocation: value }))}
                   />
-                ) : null}
-                <TextField label="City / Town" value={form.city} onChangeText={(value) => setForm((current) => ({ ...current, city: value }))} />
-                <TextField label="Region / State / Province" value={form.region} onChangeText={(value) => setForm((current) => ({ ...current, region: value }))} />
+                ) : (
+                  <>
+                    <TextField label="City / Town" value={form.city} onChangeText={(value) => setForm((current) => ({ ...current, city: value }))} />
+                    <TextField label="Region / State / Province" value={form.region} onChangeText={(value) => setForm((current) => ({ ...current, region: value }))} />
+                  </>
+                )}
               </>
             ) : null}
             {role === "talent" && profileCategory === "professional" ? (
@@ -495,7 +629,21 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
                   onChangeText={(value) => setPayoutForm((current) => ({ ...current, accountNumber: value }))}
                   keyboardType="phone-pad"
                 />
-                <TextField label="Paystack provider code" value={payoutForm.bankCode} onChangeText={(value) => setPayoutForm((current) => ({ ...current, bankCode: value }))} />
+                {loadingPayoutProviders ? <Text style={styles.payoutProviderHint}>Loading available providers...</Text> : null}
+                {!loadingPayoutProviders && payoutProviders.length ? (
+                  <FilterDropdown
+                    options={payoutProviders.map((provider) => ({ key: provider.id, label: provider.name }))}
+                    visibleOptions={payoutProviders.slice(0, 2).map((provider) => ({ key: provider.id, label: provider.name }))}
+                    selectedKey={payoutForm.providerId}
+                    onChange={(providerId) => setPayoutForm((current) => ({ ...current, providerId }))}
+                    headerLabel={payoutForm.recipientType === "mobile_money" ? "Mobile-money provider" : "Bank"}
+                    menuTitle={payoutForm.recipientType === "mobile_money" ? "Mobile-money providers" : "Banks"}
+                    triggerLabel={payoutProviders.find((provider) => provider.id === payoutForm.providerId)?.name || "Choose provider"}
+                  />
+                ) : null}
+                {!loadingPayoutProviders && !payoutProviders.length ? (
+                  <Text style={styles.payoutProviderHint}>{payoutProviderError || "Provider options are managed securely by the platform."}</Text>
+                ) : null}
                 <SecondaryButton label={savingPayoutRecipient ? "Saving payout details..." : payoutRecipient ? "Update payout details" : "Save payout details"} onPress={() => void handleSavePayoutRecipient()} />
               </View>
             ) : null}
@@ -552,28 +700,24 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
                 </View>
               </View>
             </View>
-            <View style={styles.portfolioFilterRow}>
-              {([
-                ["all", "All"],
-                ["video", "Videos"],
-                ["image", "Photos"],
-                ["audio", "Audio"],
-                ["link", "Links"],
-              ] as const).map(([key, label]) => {
-                const active = portfolioFilter === key;
-                return (
-                  <Pressable
-                    key={key}
-                    onPress={() => setPortfolioFilter(key)}
-                    style={[styles.portfolioFilterChip, active ? styles.portfolioFilterChipActive : undefined]}
-                  >
-                    <Text style={[styles.portfolioFilterChipLabel, active ? styles.portfolioFilterChipLabelActive : undefined]}>
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <FilterDropdown
+              options={[
+                { key: "all", label: "All media" },
+                { key: "video", label: "Videos" },
+                { key: "image", label: "Photos" },
+                { key: "audio", label: "Audio" },
+                { key: "link", label: "Links" },
+              ]}
+              visibleOptions={[
+                { key: "video", label: "Videos" },
+                { key: "image", label: "Photos" },
+              ]}
+              selectedKey={portfolioFilter}
+              onChange={(key) => setPortfolioFilter(key as typeof portfolioFilter)}
+              headerLabel="Filter portfolio"
+              menuTitle="All media"
+              countLabel={`${filteredPortfolioItems.length} shown`}
+            />
             <View style={styles.portfolioGrid}>
               {filteredPortfolioItems.length === 0 ? (
                 <View style={styles.portfolioEmptyState}>
@@ -640,7 +784,7 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
           </View>
         ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        {profileCategory !== null && (role !== "talent" || activeSection === "basic") ? (
+        {profileCategory !== null && profileCategory !== "payouts" && (role !== "talent" || activeSection === "basic") ? (
           <PrimaryButton
             label={saving ? "Saving..." : "Save profile"}
             onPress={() => {
@@ -677,98 +821,6 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
         onConfirm={() => void handleDeleteAccount()}
       />
 
-      <AppModal animationType="slide" visible={portfolioOpen} onRequestClose={() => setPortfolioOpen(false)}>
-        <ModalSurface style={styles.modalScreen}>
-          <View style={styles.modalHeader}>
-            <View style={styles.modalTitleWrap}>
-              <Text style={styles.modalTitle}>Talent portfolio</Text>
-              <Text style={styles.modalSubtitle}>Add samples that help organizers trust and book you faster.</Text>
-            </View>
-            <ModalCloseButton onPress={() => setPortfolioOpen(false)} accessibilityLabel="Close portfolio editor" />
-          </View>
-          <ScrollView contentContainerStyle={styles.modalContent}>
-            <View style={styles.entryModeRow}>
-              {([
-                ["upload", "Upload file"],
-                ["link", "Add link"],
-              ] as const).map(([mode, label]) => {
-                const selected = portfolioEntryMode === mode;
-                return (
-                  <Pressable
-                    key={mode}
-                    onPress={() => setPortfolioEntryMode(mode)}
-                    style={[styles.entryModeChip, selected ? styles.entryModeChipActive : undefined]}
-                  >
-                    <Text style={[styles.entryModeChipLabel, selected ? styles.entryModeChipLabelActive : undefined]}>{label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <TextField label="Title" value={portfolioForm.title} onChangeText={(value) => setPortfolioForm((current) => ({ ...current, title: value }))} />
-            <TextField label="Description" value={portfolioForm.description} onChangeText={(value) => setPortfolioForm((current) => ({ ...current, description: value }))} multiline />
-            <View style={styles.modalSelectorGroup}>
-              <Text style={styles.modalSelectorLabel}>Media type</Text>
-              <View style={styles.selectorRow}>
-                {(["image", "audio", "video"] as const).map((mediaType) => {
-                  const selected = portfolioForm.mediaType === mediaType;
-                  return (
-                    <Pressable
-                      key={mediaType}
-                      onPress={() => setPortfolioForm((current) => ({ ...current, mediaType }))}
-                      style={[styles.selectorChip, selected ? styles.selectorChipActive : undefined]}
-                    >
-                      <Text style={[styles.selectorChipLabel, selected ? styles.selectorChipLabelActive : undefined]}>
-                        {mediaType}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            <View style={styles.modalSelectorGroup}>
-              <Text style={styles.modalSelectorLabel}>Visibility</Text>
-              <View style={styles.selectorRow}>
-                {(["public", "private"] as const).map((visibility) => {
-                  const selected = portfolioForm.visibility === visibility;
-                  return (
-                    <Pressable
-                      key={visibility}
-                      onPress={() => setPortfolioForm((current) => ({ ...current, visibility }))}
-                      style={[styles.selectorChip, selected ? styles.selectorChipActive : undefined]}
-                    >
-                      <Text style={[styles.selectorChipLabel, selected ? styles.selectorChipLabelActive : undefined]}>
-                        {visibility}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-            {portfolioEntryMode === "link" ? (
-              <TextField
-                label="Hosted media URL"
-                value={portfolioForm.storageUrl}
-                onChangeText={(value) => setPortfolioForm((current) => ({ ...current, storageUrl: value }))}
-                helperText="Use a YouTube, cloud storage, or another hosted media link."
-                keyboardType="url"
-              />
-            ) : null}
-            <View style={styles.actionStack}>
-              <PrimaryButton
-                label={savingPortfolio ? "Uploading..." : portfolioEntryMode === "link" ? "Save link" : "Upload media"}
-                onPress={() => {
-                  if (portfolioEntryMode === "link") {
-                    void handlePortfolioUrlCreate();
-                    return;
-                  }
-                  void handlePortfolioPick(portfolioForm.mediaType === "audio" ? "document" : "image");
-                }}
-              />
-            </View>
-            {portfolioError ? <Text style={styles.error}>{portfolioError}</Text> : null}
-          </ScrollView>
-        </ModalSurface>
-      </AppModal>
     </Screen>
   );
 
@@ -837,8 +889,8 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
   }
 
   async function handleSavePayoutRecipient() {
-    if (!payoutForm.displayName.trim() || !payoutForm.accountNumber.trim() || !payoutForm.bankCode.trim()) {
-      setError("Add the account name, account number, and Paystack provider code before saving payout details.");
+    if (!payoutForm.displayName.trim() || !payoutForm.accountNumber.trim() || !payoutForm.providerId.trim()) {
+      setError("Add the account name, account number, and choose a payout provider before saving payout details.");
       return;
     }
     setSavingPayoutRecipient(true);
@@ -849,7 +901,7 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
         recipient_type: payoutForm.recipientType,
         display_name: payoutForm.displayName.trim(),
         account_number: payoutForm.accountNumber.trim(),
-        bank_code: payoutForm.bankCode.trim(),
+        provider_id: payoutForm.providerId.trim(),
       });
       setPayoutRecipient(recipient);
       setPayoutForm((current) => ({ ...current, accountNumber: "" }));
@@ -1006,7 +1058,8 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
   }
 
   async function handleProfilePhotoPick() {
-    setSavingProfilePhoto(true);
+    if (profilePhotoRequestRef.current) return;
+    profilePhotoRequestRef.current = true;
     setError(null);
     setSuccessMessage(null);
     try {
@@ -1023,32 +1076,10 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
       });
 
       if (result.canceled || !result.assets.length) {
-        setSavingProfilePhoto(false);
         return;
       }
 
       const asset = result.assets[0];
-      setPendingProfilePhoto(asset);
-      setLocalProfilePhotoUri(asset.uri);
-      setSuccessMessage("Image cropped. Tap Save image to update your profile.");
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to choose profile photo.");
-    } finally {
-      setSavingProfilePhoto(false);
-    }
-  }
-
-  async function handleSaveProfilePhoto() {
-    if (!pendingProfilePhoto) {
-      await handleProfilePhotoPick();
-      return;
-    }
-
-    setSavingProfilePhoto(true);
-    setError(null);
-    setSuccessMessage(null);
-    try {
-      const asset = pendingProfilePhoto;
       validatePortfolioAsset({
         type: "image",
         mimeType: asset.mimeType || "image/jpeg",
@@ -1066,13 +1097,12 @@ export function ProfileScreen({ role, token, onWorkspacePress, onOpenWallet, onS
 
       const uploadedProfile = await api.uploadProfilePhoto(token, formData);
       setLocalProfilePhotoUri(uploadedProfile.profile_image_url || asset.uri);
-      setPendingProfilePhoto(null);
       await marketplace.refresh();
       setSuccessMessage("Profile photo updated.");
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to save profile photo.");
+      setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to choose profile photo.");
     } finally {
-      setSavingProfilePhoto(false);
+      profilePhotoRequestRef.current = false;
     }
   }
 }
@@ -1248,6 +1278,35 @@ function getInitials(value: string) {
     .join("");
 }
 
+function ProfileMenuRow({
+  title,
+  body,
+  icon,
+  iconColor = theme.semanticColors.primary,
+  titleStyle,
+  onPress,
+}: {
+  title: string;
+  body: string;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  iconColor?: string;
+  titleStyle?: TextStyle;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} style={styles.profileMenuRow} accessibilityRole="button">
+      <View style={[styles.profileCategoryIcon, styles.profileMenuIcon]}>
+        <MaterialCommunityIcons name={icon} size={19} color={iconColor} />
+      </View>
+      <View style={styles.profileCategoryCopy}>
+        <Text style={[styles.profileCategoryTitle, titleStyle]}>{title}</Text>
+        <Text style={styles.profileCategoryBody}>{body}</Text>
+      </View>
+      <MaterialCommunityIcons name="chevron-right" size={20} color={iconColor === theme.colors.ember[600] ? iconColor : theme.semanticColors.textMuted} />
+    </Pressable>
+  );
+}
+
 async function appendUploadFile(
   formData: FormData,
   field: string,
@@ -1381,36 +1440,39 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: theme.semanticColors.borderSoft,
   },
-  walletLink: {
-    flexDirection: "row",
+  profileIdentity: {
     alignItems: "center",
     gap: theme.spacing[3],
-    padding: theme.spacing[3],
-    marginTop: theme.spacing[2],
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.semanticColors.surface,
-    borderWidth: 1,
-    borderColor: theme.semanticColors.borderSoft,
+    paddingVertical: theme.spacing[3],
   },
-  walletLinkIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: theme.radius.md,
+  profileIdentityCopy: {
     alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.semanticColors.infoSoft,
+    gap: theme.spacing[2],
   },
-  walletLinkCopy: { flex: 1, gap: 2 },
-  walletLinkTitle: {
-    fontFamily: theme.typography.fontFamily.bodySemibold,
-    fontSize: theme.typography.size.sm,
+  profileIdentityName: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size["2xl"],
+    lineHeight: theme.typography.lineHeight["2xl"],
     color: theme.semanticColors.textPrimary,
   },
-  walletLinkBody: {
+  profileIdentityEmail: {
     fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textSecondary,
+  },
+  profileIdentityBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[1],
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  profileIdentityBadgeLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.xs,
-    lineHeight: theme.typography.lineHeight.xs,
-    color: theme.semanticColors.textMuted,
+    color: theme.semanticColors.primary,
   },
   signOutCard: {
     flexDirection: "row",
@@ -1439,6 +1501,42 @@ const styles = StyleSheet.create({
   profileCategoryList: {
     gap: theme.spacing[2],
     marginTop: theme.spacing[2],
+  },
+  profileSettings: {
+    gap: theme.spacing[3],
+    marginTop: theme.spacing[2],
+  },
+  profileSettingsLabel: {
+    marginTop: theme.spacing[2],
+    paddingHorizontal: theme.spacing[1],
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.textMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+  },
+  profileCategoryGroup: {
+    overflow: "hidden",
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+  },
+  profileMenuRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    minHeight: 72,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.semanticColors.borderSoft,
+  },
+  profileMenuIcon: {
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  profileDangerTitle: {
+    color: theme.colors.ember[600],
   },
   profileCategoryRow: {
     flexDirection: "row",
@@ -1536,9 +1634,9 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing[2],
   },
   avatarPressable: {
-    width: 80,
-    height: 80,
-    borderRadius: theme.radius.xl,
+    width: 104,
+    height: 104,
+    borderRadius: 52,
     overflow: "hidden",
     backgroundColor: theme.colors.brand[900],
     position: "relative",
@@ -1581,20 +1679,6 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textMuted,
     textTransform: "uppercase",
     letterSpacing: 0.6,
-  },
-  avatarAction: {
-    alignSelf: "flex-start",
-    borderRadius: theme.radius.pill,
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
-    backgroundColor: theme.semanticColors.surface,
-    borderWidth: 1,
-    borderColor: theme.semanticColors.borderSoft,
-  },
-  avatarActionLabel: {
-    fontFamily: theme.typography.fontFamily.bodySemibold,
-    fontSize: theme.typography.size.sm,
-    color: theme.semanticColors.textPrimary,
   },
   eyebrow: {
     fontFamily: theme.typography.fontFamily.bodySemibold,
@@ -1746,6 +1830,12 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     lineHeight: theme.typography.lineHeight.sm,
     color: theme.semanticColors.textSecondary,
+  },
+  payoutProviderHint: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.semanticColors.textMuted,
   },
   categoryChips: {
     flexDirection: "row",
@@ -1941,6 +2031,21 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.bodyMedium,
     fontSize: theme.typography.size.sm,
     color: theme.semanticColors.success,
+  },
+  detailScreen: {
+    flex: 1,
+    backgroundColor: theme.semanticColors.background,
+    gap: theme.spacing[4],
+  },
+  detailBackButton: {
+    width: 42,
+    height: 42,
+    borderRadius: theme.radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
   },
   modalScreen: {
     flex: 1,

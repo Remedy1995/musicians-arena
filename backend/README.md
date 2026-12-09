@@ -99,6 +99,9 @@ Expired tokens are rejected for HTTP and WebSocket access and a successful login
 - `POST /api/v1/notifications/devices/` to register an Expo native push token
 - `GET /api/v1/payments/`
 - `GET /api/v1/payments/payouts/`
+- `GET /api/v1/payments/payout-providers/?recipient_type=mobile_money|ghipss` (backend-managed provider names)
+- `GET /api/v1/payments/payout-recipient/`
+- `POST /api/v1/payments/payout-recipient/` with a provider id; Paystack provider codes stay server-side
 - `GET /api/v1/payments/bookings/<uuid>/summary/`
 - `POST /api/v1/payments/bookings/<uuid>/paystack/initialize/`
 - `POST /api/v1/payments/bookings/<uuid>/paystack/verify/`

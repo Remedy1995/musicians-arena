@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { UserRole } from "../AppShell";
 import { useConversationSocket } from "../hooks/useConversationSocket";
@@ -27,6 +28,7 @@ type MessagesScreenProps = {
   focusedBookingId: string | null;
   setFocusedBookingId: (bookingId: string | null) => void;
   onWorkspacePress?: () => void;
+  onStackedDetailChange?: (open: boolean) => void;
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
 
@@ -38,6 +40,7 @@ export function MessagesScreen({
   focusedConversationId,
   setFocusedConversationId,
   onWorkspacePress,
+  onStackedDetailChange,
 }: MessagesScreenProps) {
   const [detailDraft, setDetailDraft] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
@@ -128,9 +131,67 @@ export function MessagesScreen({
     })();
   }, [detailOpen, loadedConversationId, markRead, selectedConversationId, selectedMessages.length, token]);
 
+  useEffect(() => {
+    onStackedDetailChange?.(detailOpen);
+    return () => onStackedDetailChange?.(false);
+  }, [detailOpen, onStackedDetailChange]);
+
+  if (detailOpen) {
+    return (
+      <SafeAreaView edges={["top", "bottom"]} style={styles.detailRoot}>
+        <KeyboardAvoidingView
+          style={styles.detailScreen}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
+        >
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderContent}>
+              <ProfileAvatar
+                label={selectedConversationName}
+                imageUri={selectedConversationParticipant?.profile_image_url}
+                size={52}
+                borderRadius={theme.radius.lg}
+              />
+              <View style={styles.modalHeaderText}>
+                <Text style={styles.modalTitle}>{selectedConversationName}</Text>
+                <View style={styles.modalSubtitleRow}>
+                  <View style={styles.modalPresenceDot} />
+                  <Text style={styles.modalSubtitle}>
+                    {selectedConversation?.conversation_type === "booking" ? "Booking conversation" : "Direct conversation"}
+                  </Text>
+                </View>
+              </View>
+            </View>
+            <Pressable onPress={() => setDetailOpen(false)} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back to conversations">
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
+          </View>
+
+          <View style={styles.chatShell}>
+            <ConversationThread
+              currentUserId={currentUser.id}
+              role={role}
+              otherName={selectedConversationName}
+              loadingMessages={loadingMessages}
+              selectedMessages={selectedMessages}
+            />
+            <ConversationComposer
+              detailDraft={detailDraft}
+              onChangeDraft={setDetailDraft}
+              sending={sending}
+              sendError={sendError}
+              onSend={() => {
+                void handleSendToConversation(selectedConversation);
+              }}
+            />
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <Screen>
-      {!detailOpen ? <>
       <PageHeader
         title="Messages"
         body={
@@ -170,51 +231,6 @@ export function MessagesScreen({
           {!marketplace.loading && marketplace.conversations.length === 0 ? <Text style={styles.empty}>No conversations yet.</Text> : null}
         </View>
       </View>
-      </> : null}
-
-      {detailOpen ? (
-          <KeyboardAvoidingView
-            style={styles.detailScreen}
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
-          >
-          <View style={styles.modalHeader}>
-            <View style={styles.modalHeaderContent}>
-              <ProfileAvatar
-                label={selectedConversationName}
-                imageUri={selectedConversationParticipant?.profile_image_url}
-                size={52}
-                borderRadius={theme.radius.lg}
-              />
-              <View style={styles.modalHeaderText}>
-                <Text style={styles.modalTitle}>{selectedConversationName}</Text>
-                <View style={styles.modalSubtitleRow}>
-                  <View style={styles.modalPresenceDot} />
-                  <Text style={styles.modalSubtitle}>
-                    {selectedConversation?.conversation_type === "booking" ? "Booking conversation" : "Direct conversation"}
-                  </Text>
-                </View>
-              </View>
-            </View>
-            <Pressable onPress={() => setDetailOpen(false)} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back to conversations">
-              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
-            </Pressable>
-          </View>
-
-          <View style={styles.chatShell}>
-            <ConversationThread currentUserId={currentUser.id} loadingMessages={loadingMessages} selectedMessages={selectedMessages} />
-            <ConversationComposer
-              detailDraft={detailDraft}
-              onChangeDraft={setDetailDraft}
-              sending={sending}
-              sendError={sendError}
-              onSend={() => {
-                void handleSendToConversation(selectedConversation);
-              }}
-            />
-          </View>
-          </KeyboardAvoidingView>
-      ) : null}
     </Screen>
   );
 
@@ -256,34 +272,22 @@ function getConversationPreview(conversation: ConversationItem, role: UserRole, 
   if (!body) return "No messages yet";
   if (conversation.last_message?.message_type !== "system") return body;
 
+  return getSystemMessageCopy(body, role, otherName);
+}
+
+function getSystemMessageCopy(body: string, role: UserRole, otherName: string) {
   if (role === "client") {
-    if (/invited to the opportunity gig/i.test(body)) {
-      return `You invited ${otherName} to this opportunity.`;
-    }
-    if (/invitation response/i.test(body)) {
-      return `${otherName} responded to your invitation.`;
-    }
-    if (/converted into a booking request/i.test(body)) {
-      return `${otherName}'s opportunity moved to a booking request.`;
-    }
-    if (/shortlisted for gig/i.test(body)) {
-      return `${otherName} was shortlisted for your opportunity.`;
-    }
+    if (/invited|invitation sent for the opportunity gig/i.test(body)) return `You invited ${otherName} to this opportunity.`;
+    if (/invitation response/i.test(body)) return `${otherName} responded to your invitation.`;
+    if (/converted into a booking request/i.test(body)) return `${otherName}'s opportunity moved to a booking request.`;
+    if (/shortlisted for gig/i.test(body)) return `${otherName} was shortlisted for your opportunity.`;
   }
 
   if (role === "talent") {
-    if (/invited/i.test(body)) {
-      return "You've been invited to an opportunity.";
-    }
-    if (/invitation response/i.test(body)) {
-      return "Your invitation response was sent.";
-    }
-    if (/converted into a booking request/i.test(body)) {
-      return "Your opportunity interest moved to a booking request.";
-    }
-    if (/shortlisted for gig/i.test(body)) {
-      return "You've been shortlisted for an opportunity.";
-    }
+    if (/invited/i.test(body)) return "You've been invited to an opportunity.";
+    if (/invitation response/i.test(body)) return "Your invitation response was sent.";
+    if (/converted into a booking request/i.test(body)) return "Your opportunity interest moved to a booking request.";
+    if (/shortlisted for gig/i.test(body)) return "You've been shortlisted for an opportunity.";
   }
 
   return body;
@@ -291,10 +295,14 @@ function getConversationPreview(conversation: ConversationItem, role: UserRole, 
 
 const ConversationThread = memo(function ConversationThread({
   currentUserId,
+  role,
+  otherName,
   loadingMessages,
   selectedMessages,
 }: {
   currentUserId: string;
+  role: UserRole;
+  otherName: string;
   loadingMessages: boolean;
   selectedMessages: MessageItem[];
 }) {
@@ -327,7 +335,9 @@ const ConversationThread = memo(function ConversationThread({
         return (
           <View key={message.id} style={[styles.bubbleRow, mine ? styles.bubbleRowMine : styles.bubbleRowOther]}>
             <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}>
-              <Text style={[styles.bubbleText, mine ? styles.bubbleTextMine : undefined]}>{message.body || "Media message"}</Text>
+              <Text style={[styles.bubbleText, mine ? styles.bubbleTextMine : undefined]}>
+                {message.message_type === "system" ? getSystemMessageCopy(message.body || "", role, otherName) : message.body || "Media message"}
+              </Text>
               <Text style={[styles.bubbleMeta, mine ? styles.bubbleMetaMine : undefined]}>
                 {message.created_at.slice(11, 16)}
                 {message.read_at ? " • Read" : ""}
@@ -399,6 +409,10 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textMuted,
   },
   detailScreen: {
+    flex: 1,
+    backgroundColor: theme.semanticColors.background,
+  },
+  detailRoot: {
     flex: 1,
     backgroundColor: theme.semanticColors.background,
   },

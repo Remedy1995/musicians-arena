@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { WorkspaceSwitcherModal } from "../components/WorkspaceSwitcherModal";
-import { CapabilitySetupModal, CapabilitySetupPayload } from "../components/CapabilitySetupModal";
+import { CapabilitySetupPayload, CapabilitySetupScreen } from "../components/CapabilitySetupScreen";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
 import { api } from "../services/api";
 import { UserSummary } from "../services/api/types";
@@ -39,7 +39,9 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
   const [creatingCapability, setCreatingCapability] = useState<"talent" | "organizer" | null>(null);
   const [capabilitySetup, setCapabilitySetup] = useState<"talent" | "organizer" | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
+  const [stackedDetailOpen, setStackedDetailOpen] = useState(false);
   const marketplace = useMarketplaceData(token);
+  const capabilitySetupOpen = Boolean(capabilitySetup);
   const bookingAttentionCount = marketplace.bookings.filter((booking) =>
     role === "talent" ? ["pending", "countered"].includes(booking.status) : role === "client" ? ["awaiting_deposit"].includes(booking.status) : false,
   ).length;
@@ -53,6 +55,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
   useEffect(() => {
     setActiveTab("discover");
     setWalletOpen(false);
+    setStackedDetailOpen(false);
   }, [role]);
 
   function handleCapabilityAdded(user: UserSummary) {
@@ -90,6 +93,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
       setWorkspaceSwitcherOpen(true);
     },
     onOpenWallet: () => setWalletOpen(true),
+    onStackedDetailChange: setStackedDetailOpen,
     focusedConversationId,
     setFocusedConversationId,
     focusedBookingId,
@@ -115,7 +119,24 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
   return (
     <View style={styles.container}>
       {walletOpen && role ? <WalletScreen role={role} token={token} onBack={() => setWalletOpen(false)} /> : null}
-      {!walletOpen && !role ? (
+      {capabilitySetupOpen ? (
+        <CapabilitySetupScreen
+          capability={capabilitySetup as "talent" | "organizer"}
+          categories={marketplace.categories}
+          submitting={Boolean(creatingCapability)}
+          error={workspaceError}
+          onBack={() => {
+            if (!creatingCapability) {
+              setCapabilitySetup(null);
+              setWorkspaceError(null);
+            }
+          }}
+          onSubmit={(payload) => {
+            if (capabilitySetup) void handleCreateCapability(capabilitySetup, payload);
+          }}
+        />
+      ) : null}
+      {!capabilitySetupOpen && !walletOpen && !role ? (
         activeTab === "profile" ? (
           <ProfileScreen {...sharedProps} />
         ) : (
@@ -124,8 +145,10 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
             capabilities={capabilities}
             currentUser={currentUser}
             marketplace={marketplace}
-            token={token}
-            onCapabilityAdded={handleCapabilityAdded}
+            onCreateCapability={(capability) => {
+              setWorkspaceError(null);
+              setCapabilitySetup(capability);
+            }}
             onOpenProfile={() => setActiveTab("profile")}
             onWorkspacePress={() => {
               setWorkspaceError(null);
@@ -134,12 +157,12 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
           />
         )
       ) : null}
-      {!walletOpen && role && activeTab === "discover" ? <DiscoveryScreen {...roleProps} /> : null}
-      {!walletOpen && role && activeTab === "gigs" ? <GigsScreen {...roleProps} /> : null}
-      {!walletOpen && role && activeTab === "messages" ? <MessagesScreen {...roleProps} /> : null}
-      {!walletOpen && role && activeTab === "bookings" ? <BookingsScreen {...roleProps} /> : null}
-      {!walletOpen && role && activeTab === "profile" ? <ProfileScreen {...sharedProps} /> : null}
-      {!walletOpen ? <BottomTabBar
+      {!capabilitySetupOpen && !walletOpen && role && activeTab === "discover" ? <DiscoveryScreen {...roleProps} /> : null}
+      {!capabilitySetupOpen && !walletOpen && role && activeTab === "gigs" ? <GigsScreen {...roleProps} /> : null}
+      {!capabilitySetupOpen && !walletOpen && role && activeTab === "messages" ? <MessagesScreen {...roleProps} /> : null}
+      {!capabilitySetupOpen && !walletOpen && role && activeTab === "bookings" ? <BookingsScreen {...roleProps} /> : null}
+      {!capabilitySetupOpen && !walletOpen && role && activeTab === "profile" ? <ProfileScreen {...sharedProps} /> : null}
+      {!capabilitySetupOpen && !walletOpen && !stackedDetailOpen ? <BottomTabBar
         role={role}
         activeTab={activeTab}
         onTabPress={setActiveTab}
@@ -148,7 +171,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
           bookings: bookingAttentionCount,
         }}
       /> : null}
-      <WorkspaceSwitcherModal
+      {!capabilitySetupOpen ? <WorkspaceSwitcherModal
         visible={workspaceSwitcherOpen}
         role={role}
         capabilities={capabilities}
@@ -164,23 +187,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
           setWorkspaceSwitcherOpen(false);
           setCapabilitySetup(capability);
         }}
-      />
-      <CapabilitySetupModal
-        visible={Boolean(capabilitySetup)}
-        capability={capabilitySetup}
-        categories={marketplace.categories}
-        submitting={Boolean(creatingCapability)}
-        error={workspaceError}
-        onClose={() => {
-          if (!creatingCapability) {
-            setCapabilitySetup(null);
-            setWorkspaceError(null);
-          }
-        }}
-        onSubmit={(payload) => {
-          if (capabilitySetup) void handleCreateCapability(capabilitySetup, payload);
-        }}
-      />
+      /> : null}
     </View>
   );
 }

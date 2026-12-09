@@ -1,24 +1,24 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useEffect, useRef, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
-import { GigListItem, TalentDetailItem, TalentListItem, UserSummary } from "../services/api/types";
+import { GigListItem, NotificationItem, TalentDetailItem, TalentListItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { GigCard } from "../components/GigCard";
-import { AppModal } from "../components/AppModal";
+import { FilterDropdown } from "../components/FilterDropdown";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { Screen } from "../components/Screen";
 import { SectionHeader } from "../components/SectionHeader";
+import { SecondaryButton } from "../components/SecondaryButton";
 import { TalentCard } from "../components/TalentCard";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { TextField } from "../components/TextField";
 import { TopBar } from "../components/TopBar";
-import { ModalCloseButton } from "../components/ModalCloseButton";
-import { ModalSurface } from "../components/ModalSurface";
 import { theme } from "../theme/theme";
 
 type DiscoveryScreenProps = {
@@ -30,10 +30,11 @@ type DiscoveryScreenProps = {
   onOpenGig?: (gigId: string) => void;
   onOpenBooking?: (bookingId: string) => void;
   onOpenConversation?: (conversationId: string) => void;
+  onStackedDetailChange?: (open: boolean) => void;
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
 
-export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWorkspacePress, onOpenGig, onOpenBooking, onOpenConversation, marketplace }: DiscoveryScreenProps) {
+export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWorkspacePress, onOpenGig, onOpenBooking, onOpenConversation, onStackedDetailChange, marketplace }: DiscoveryScreenProps) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -52,12 +53,32 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
     setTalentDetailLoading(true);
     setTalentDetailError(null);
     try {
-      setSelectedTalent(await api.talentDetail(talent.id));
+      setSelectedTalent(await api.talentDetail(talent.id, token));
     } catch (caught) {
       setTalentDetailError(caught instanceof ApiError ? caught.message : "Unable to load this talent profile.");
     } finally {
       setTalentDetailLoading(false);
     }
+  }
+
+  async function handleNotificationPress(notification: NotificationItem) {
+    setNotificationError(null);
+    try {
+      if (!notification.read_at) {
+        await api.markNotificationRead(token, notification.id);
+        marketplace.markNotificationReadLocal(notification.id);
+      }
+    } catch (caught) {
+      setNotificationError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to mark notification as read.");
+    }
+    const payload = notification.payload_json;
+    const gigId = typeof payload.gig_id === "string" ? payload.gig_id : null;
+    const bookingId = typeof payload.booking_id === "string" ? payload.booking_id : null;
+    const conversationId = typeof payload.conversation_id === "string" ? payload.conversation_id : null;
+    setInboxOpen(false);
+    if (bookingId) onOpenBooking?.(bookingId);
+    else if (conversationId) onOpenConversation?.(conversationId);
+    else if (gigId) onOpenGig?.(gigId);
   }
 
   useEffect(() => {
@@ -90,6 +111,11 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
     };
   }, [activeCategoryId, role, search]);
 
+  useEffect(() => {
+    onStackedDetailChange?.(inboxOpen || Boolean(selectedTalent || talentDetailLoading || talentDetailError));
+    return () => onStackedDetailChange?.(false);
+  }, [inboxOpen, onStackedDetailChange, selectedTalent, talentDetailError, talentDetailLoading]);
+
   const filteredTalents = role === "client" ? talentResults : marketplace.talents;
   // A talent can browse and interact with peers, but should never see their own
   // profile presented as a recommendation or benchmark.
@@ -105,6 +131,10 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
   });
   const hasTalentQuery = role === "client" && Boolean(search.trim() || activeCategoryId);
   const talents = hasTalentQuery ? visibleTalents : visibleTalents.slice(0, 5);
+  const skillFilterOptions = [
+    { key: "", label: "All skills" },
+    ...marketplace.categories.map((category) => ({ key: category.id, label: category.name })),
+  ];
   const gigs = filteredGigs.slice(0, 4);
   const roleSummary =
     role === "client"
@@ -118,7 +148,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
           featuredTitle: "Recommended talents",
           gigsTitle: "",
           heroStats: [
-            { value: `${marketplace.myGigs.length}`, label: "your gigs" },
+            { value: `${marketplace.myGigsCount}`, label: "your gigs" },
             { value: `${marketplace.bookings.length}`, label: "active hires" },
           ],
           heroCta: "Manage opportunity gigs",
@@ -133,11 +163,24 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
           featuredTitle: "Discover other talents",
           gigsTitle: "Open gigs near you",
           heroStats: [
-            { value: `${marketplace.gigs.length}`, label: "matching gigs" },
+            { value: `${marketplace.gigsCount}`, label: "matching gigs" },
             { value: `${marketplace.bookings.length}`, label: "active bookings" },
           ],
           heroCta: "Manage portfolio",
         };
+
+  if (inboxOpen) {
+    return (
+      <NotificationInboxScreen
+        notifications={marketplace.notifications}
+        unreadCount={marketplace.unreadCount}
+        connected={marketplace.notificationSocketConnected}
+        error={notificationError}
+        onBack={() => setInboxOpen(false)}
+        onSelect={(notification) => void handleNotificationPress(notification)}
+      />
+    );
+  }
 
   if (selectedTalent || talentDetailLoading || talentDetailError) {
     return (
@@ -146,7 +189,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
         role={role}
         currentUser={currentUser}
         token={token}
-        availableGigs={marketplace.myGigs.filter((gig) => gig.status === "open" && gig.is_available !== false)}
+        availableGigs={marketplace.myGigs.filter((gig) => gig.status === "open")}
         loading={talentDetailLoading}
         error={talentDetailError}
         onInvitationSent={() => void marketplace.refresh()}
@@ -208,37 +251,15 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
           returnKeyType="search"
         />
         {role === "client" ? (
-          <View style={styles.categoryFilterGroup}>
-            <Text style={styles.categoryFilterLabel}>Filter by skill</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoryFilters}
-            >
-              <Pressable
-                onPress={() => setActiveCategoryId("")}
-                style={[styles.categoryFilter, !activeCategoryId ? styles.categoryFilterActive : undefined]}
-              >
-                <Text style={[styles.categoryFilterText, !activeCategoryId ? styles.categoryFilterTextActive : undefined]}>
-                  All skills
-                </Text>
-              </Pressable>
-              {marketplace.categories.map((category) => {
-                const isActive = activeCategoryId === category.id;
-                return (
-                  <Pressable
-                    key={category.id}
-                    onPress={() => setActiveCategoryId(category.id)}
-                    style={[styles.categoryFilter, isActive ? styles.categoryFilterActive : undefined]}
-                  >
-                    <Text style={[styles.categoryFilterText, isActive ? styles.categoryFilterTextActive : undefined]}>
-                      {category.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
+          <FilterDropdown
+            options={skillFilterOptions}
+            visibleOptions={skillFilterOptions.slice(1, 3)}
+            selectedKey={activeCategoryId}
+            onChange={setActiveCategoryId}
+            headerLabel="Filter by skill"
+            menuTitle="All skills"
+            countLabel={`${talents.length} shown`}
+          />
         ) : null}
         {role === "client" && talentSearchLoading ? <Text style={styles.searchStatus}>Searching the talent directory...</Text> : null}
         {role === "client" && talentSearchError ? <Text style={styles.errorText}>{talentSearchError}</Text> : null}
@@ -304,65 +325,58 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
         </View>
       ) : null}
 
-      <AppModal animationType="slide" visible={inboxOpen} onRequestClose={() => setInboxOpen(false)}>
-        <ModalSurface style={styles.modalScreen}>
-          <View style={styles.modalHeader}>
-            <View>
-              <Text style={styles.modalTitle}>Notification inbox</Text>
-              <Text style={styles.modalSubtitle}>
-                Unread {marketplace.unreadCount} • {marketplace.notificationSocketConnected ? "Live" : "Reconnecting"}
-              </Text>
-            </View>
-            <ModalCloseButton onPress={() => setInboxOpen(false)} accessibilityLabel="Close notification inbox" />
-          </View>
-
-          <ScrollView contentContainerStyle={styles.notificationList}>
-            {marketplace.notifications.map((notification) => (
-              <Pressable
-                key={notification.id}
-                onPress={() => {
-                  void (async () => {
-                    try {
-                      if (!notification.read_at) {
-                        await api.markNotificationRead(token, notification.id);
-                        marketplace.markNotificationReadLocal(notification.id);
-                      }
-                    } catch (caught) {
-                      setNotificationError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to mark notification as read.");
-                      return;
-                    }
-                    const payload = notification.payload_json;
-                    const gigId = typeof payload.gig_id === "string" ? payload.gig_id : null;
-                    const bookingId = typeof payload.booking_id === "string" ? payload.booking_id : null;
-                    const conversationId = typeof payload.conversation_id === "string" ? payload.conversation_id : null;
-                    setInboxOpen(false);
-                    if (bookingId) onOpenBooking?.(bookingId);
-                    else if (conversationId) onOpenConversation?.(conversationId);
-                    else if (gigId) onOpenGig?.(gigId);
-                  })();
-                }}
-              >
-                <View style={[styles.notificationRow, !notification.read_at ? styles.notificationUnread : undefined]}>
-                  <View style={styles.notificationIcon}>
-                    <MaterialCommunityIcons name={notification.read_at ? "bell-outline" : "bell-ring-outline"} size={18} color={theme.semanticColors.primary} />
-                  </View>
-                  <View style={styles.notificationCopy}>
-                    <View style={styles.notificationTitleRow}>
-                      <Text style={styles.notificationTitle} numberOfLines={1}>{notification.title}</Text>
-                      {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
-                    </View>
-                    <Text style={styles.notificationBody}>{notification.body}</Text>
-                    <Text style={styles.notificationMeta}>{formatTimeAgo(notification.created_at)}</Text>
-                  </View>
-                </View>
-              </Pressable>
-            ))}
-            {notificationError ? <Text style={styles.errorText}>{notificationError}</Text> : null}
-          </ScrollView>
-        </ModalSurface>
-      </AppModal>
-
     </Screen>
+  );
+}
+
+function NotificationInboxScreen({
+  notifications,
+  unreadCount,
+  connected,
+  error,
+  onBack,
+  onSelect,
+}: {
+  notifications: NotificationItem[];
+  unreadCount: number;
+  connected: boolean;
+  error: string | null;
+  onBack: () => void;
+  onSelect: (notification: NotificationItem) => void;
+}) {
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={styles.notificationScreen}>
+      <View style={[styles.modalHeader, styles.notificationHeader]}>
+        <View>
+          <Text style={styles.modalTitle}>Notification inbox</Text>
+          <Text style={styles.modalSubtitle}>Unread {unreadCount} • {connected ? "Live" : "Reconnecting"}</Text>
+        </View>
+        <Pressable onPress={onBack} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to discovery">
+          <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+        </Pressable>
+      </View>
+      <ScrollView contentContainerStyle={styles.notificationList}>
+        {notifications.length === 0 ? <Text style={styles.emptyText}>You are all caught up. New activity will appear here.</Text> : null}
+        {notifications.map((notification) => (
+          <Pressable key={notification.id} onPress={() => onSelect(notification)}>
+            <View style={[styles.notificationRow, !notification.read_at ? styles.notificationUnread : undefined]}>
+              <View style={styles.notificationIcon}>
+                <MaterialCommunityIcons name={notification.read_at ? "bell-outline" : "bell-ring-outline"} size={18} color={theme.semanticColors.primary} />
+              </View>
+              <View style={styles.notificationCopy}>
+                <View style={styles.notificationTitleRow}>
+                  <Text style={styles.notificationTitle} numberOfLines={1}>{notification.title}</Text>
+                  {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
+                </View>
+                <Text style={styles.notificationBody}>{notification.body}</Text>
+                <Text style={styles.notificationMeta}>{formatTimeAgo(notification.created_at)}</Text>
+              </View>
+            </View>
+          </Pressable>
+        ))}
+        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -377,6 +391,13 @@ function formatRate(min?: string | null, max?: string | null) {
     return `Up to GHS ${Number(max).toLocaleString()}`;
   }
   return "Rate on request";
+}
+
+function formatPhone(phone: string) {
+  const normalized = phone.replace(/[^\d+]/g, "");
+  if (normalized.startsWith("233") && !normalized.startsWith("+")) return `+${normalized}`;
+  if (normalized.startsWith("0") && normalized.length === 10) return `+233 ${normalized.slice(1)}`;
+  return phone;
 }
 
 function TalentDetailScreen({
@@ -407,6 +428,151 @@ function TalentDetailScreen({
   const [inviteNote, setInviteNote] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
+  const [invitationStatuses, setInvitationStatuses] = useState<Record<string, string>>({});
+  const [invitationStatusLoading, setInvitationStatusLoading] = useState(false);
+  const [portfolioOpen, setPortfolioOpen] = useState(false);
+  const availableGigIds = availableGigs.map((gig) => gig.id).join(",");
+  const lockedInvitationStatuses = ["invited", "invite_accepted"];
+  const inviteableGigs = availableGigs.filter((gig) => !lockedInvitationStatuses.includes(invitationStatuses[gig.id] || ""));
+  const pendingInvitationCount = Object.values(invitationStatuses).filter((status) => status === "invited").length;
+  const acceptedInvitationCount = Object.values(invitationStatuses).filter((status) => status === "invite_accepted").length;
+
+  useEffect(() => {
+    if (role !== "client" || !talent?.user_id || !availableGigs.length) {
+      setInvitationStatuses({});
+      return;
+    }
+
+    let cancelled = false;
+    setInvitationStatusLoading(true);
+    void Promise.all(availableGigs.map((gig) => api.gigDetail(token, gig.id)))
+      .then((details) => {
+        if (cancelled) return;
+        const nextStatuses: Record<string, string> = {};
+        details.forEach((detail) => {
+          const interest = detail.interests.find((item) => item.talent_id === talent.user_id);
+          if (interest) nextStatuses[detail.id] = interest.status;
+        });
+        setInvitationStatuses(nextStatuses);
+      })
+      .catch(() => {
+        if (!cancelled) setInvitationStatuses({});
+      })
+      .finally(() => {
+        if (!cancelled) setInvitationStatusLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [availableGigIds, availableGigs, role, talent?.user_id, token]);
+
+  function invitationStatusLabel(status?: string) {
+    if (status === "invited") return "Invitation pending";
+    if (status === "invite_accepted") return "Invitation accepted";
+    if (status === "declined") return "Invitation declined";
+    if (status === "shortlisted") return "Talent shortlisted";
+    if (status === "interested") return "Talent showed interest";
+    return "";
+  }
+
+  if (inviteOpen) {
+    return (
+      <Screen>
+        <View style={styles.detailScreen}>
+          <View style={styles.modalHeader}>
+            <View>
+              <Text style={styles.modalTitle}>Invite to opportunity</Text>
+              <Text style={styles.modalSubtitle}>Select the gig you want this talent to consider.</Text>
+            </View>
+            <Pressable
+              onPress={() => setInviteOpen(false)}
+              style={styles.detailBackButton}
+              accessibilityRole="button"
+              accessibilityLabel="Back to talent profile"
+            >
+              <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.inviteModalContent} keyboardShouldPersistTaps="handled">
+            <View style={styles.inviteTalentSummary}>
+              <ProfileAvatar
+                label={talent?.display_name || talent?.stage_name || talent?.username || "Talent"}
+                imageUri={talent?.profile_image_url}
+                size={52}
+                borderRadius={26}
+              />
+              <View style={styles.inviteTalentCopy}>
+                <Text style={styles.inviteTalentName}>{talent?.display_name || talent?.stage_name || talent?.username}</Text>
+                <Text style={styles.detailMeta}>The talent will receive this invitation in their gig responses.</Text>
+              </View>
+            </View>
+            <Text style={styles.inviteLabel}>Open opportunity gigs</Text>
+            <View style={styles.inviteGigList}>
+              {availableGigs.map((gig) => {
+                const selected = selectedGigId === gig.id;
+                const invitationStatus = invitationStatuses[gig.id];
+                const invitationLocked = lockedInvitationStatuses.includes(invitationStatus || "");
+                return (
+                  <Pressable
+                    key={gig.id}
+                    onPress={invitationLocked ? undefined : () => setSelectedGigId(gig.id)}
+                    style={[styles.inviteGigCard, selected ? styles.inviteGigCardActive : undefined, invitationLocked ? styles.inviteGigCardLocked : undefined]}
+                  >
+                    <View style={styles.inviteGigCopy}>
+                      <Text style={styles.inviteGigTitle}>{gig.title}</Text>
+                      <Text style={styles.inviteGigMeta}>{gig.event_date} • {[gig.city, gig.region].filter(Boolean).join(", ")}</Text>
+                      {invitationStatus ? <Text style={styles.invitationStatusText}>{invitationStatusLabel(invitationStatus)}</Text> : null}
+                    </View>
+                    <MaterialCommunityIcons
+                      name={invitationLocked ? "lock-check-outline" : selected ? "check-circle" : "circle-outline"}
+                      size={22}
+                      color={invitationLocked ? theme.colors.gold[600] : selected ? theme.colors.teal[600] : theme.semanticColors.textMuted}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+            {!availableGigs.length ? <Text style={styles.detailMeta}>Create an open opportunity gig before inviting this talent.</Text> : null}
+            {invitationStatusLoading ? <Text style={styles.detailMeta}>Checking this talent's invitation history...</Text> : null}
+            <TextField
+              label="Message (optional)"
+              value={inviteNote}
+              onChangeText={setInviteNote}
+              placeholder="Tell the talent why you think they fit this opportunity."
+              multiline
+            />
+            {inviteError ? <Text style={styles.errorText}>{inviteError}</Text> : null}
+            <PrimaryButton
+              label={inviteSubmitting ? "Sending invitation..." : "Send invitation"}
+              disabled={inviteSubmitting || invitationStatusLoading || !selectedGigId || !talent || lockedInvitationStatuses.includes(selectedGigId ? invitationStatuses[selectedGigId] || "" : "")}
+              onPress={() => {
+                if (!selectedGigId || !talent) return;
+                void (async () => {
+                  setInviteSubmitting(true);
+                  setInviteError(null);
+                  try {
+                    await api.inviteTalentToGig(token, selectedGigId, {
+                      talent_id: talent.user_id,
+                      note: inviteNote.trim() || undefined,
+                    });
+                    setInvitationStatuses((current) => ({ ...current, [selectedGigId]: "invited" }));
+                    onInvitationSent();
+                    setInviteOpen(false);
+                    setInviteNote("");
+                  } catch (caught) {
+                    setInviteError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to send this invitation.");
+                  } finally {
+                    setInviteSubmitting(false);
+                  }
+                })();
+              }}
+            />
+          </ScrollView>
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -466,16 +632,31 @@ function TalentDetailScreen({
                 <Text style={styles.detailSectionTitle}>Interested in working together?</Text>
                 <Text style={styles.detailMeta}>Choose one of your open opportunity gigs and send a focused invitation.</Text>
               </View>
+              {pendingInvitationCount || acceptedInvitationCount ? (
+                <View style={styles.invitationSentCard}>
+                  <MaterialCommunityIcons name="check-circle-outline" size={20} color={theme.semanticColors.primary} />
+                  <View style={styles.invitationSentCopy}>
+                    <Text style={styles.invitationSentTitle}>
+                      {acceptedInvitationCount ? "Invitation accepted" : "Invitation pending"}
+                    </Text>
+                    <Text style={styles.detailMeta}>
+                      {acceptedInvitationCount
+                        ? "This talent accepted an invitation and is ready for the booking conversation."
+                        : `${pendingInvitationCount} invitation${pendingInvitationCount === 1 ? "" : "s"} waiting for the talent to confirm.`}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
               <PrimaryButton
                 label="Invite to opportunity"
                 onPress={() => {
                   setInviteError(null);
-                  setSelectedGigId(availableGigs[0]?.id ?? null);
+                  setSelectedGigId(inviteableGigs[0]?.id ?? null);
                   setInviteOpen(true);
                 }}
-                disabled={availableGigs.length === 0}
+                disabled={inviteableGigs.length === 0 || invitationStatusLoading}
               />
-              {availableGigs.length === 0 ? <Text style={styles.detailMeta}>Create an open opportunity gig before inviting this talent.</Text> : null}
+              {inviteableGigs.length === 0 ? <Text style={styles.detailMeta}>All of your open gigs already have an invitation decision for this talent.</Text> : null}
             </View>
           ) : null}
 
@@ -505,6 +686,49 @@ function TalentDetailScreen({
             <Text style={styles.detailMeta}>Portfolio samples: {talent.media.length}</Text>
           </View>
 
+          <View style={styles.detailSectionCard}>
+            <Text style={styles.detailSectionTitle}>Portfolio</Text>
+            <Text style={styles.detailMeta}>Browse and open this talent's uploaded work.</Text>
+            <View style={styles.portfolioButton}>
+              <SecondaryButton
+                label={portfolioOpen ? "Hide portfolio" : `View portfolio${talent.media.length ? ` (${talent.media.length})` : ""}`}
+                onPress={() => setPortfolioOpen((current) => !current)}
+              />
+            </View>
+          </View>
+
+          {portfolioOpen ? (
+            <View style={styles.detailSectionCard}>
+              {talent.media.length ? (
+                <View style={styles.mediaList}>
+                  {talent.media.map((media) => (
+                    <Pressable
+                      key={media.id}
+                      onPress={() => {
+                        const url = media.file_url || media.storage_url;
+                        if (url) void Linking.openURL(url);
+                      }}
+                      style={styles.mediaRow}
+                    >
+                      <View style={styles.mediaIcon}>
+                        <MaterialCommunityIcons
+                          name={media.media_type === "video" ? "play-circle-outline" : media.media_type === "audio" ? "waveform" : "image-outline"}
+                          size={19}
+                          color={theme.semanticColors.primary}
+                        />
+                      </View>
+                      <View style={styles.mediaCopy}>
+                        <Text style={styles.mediaTitle} numberOfLines={1}>{media.title || `${media.media_type} sample`}</Text>
+                        <Text style={styles.detailMeta}>{media.processing_status === "ready" ? "Ready to view" : "Processing"}</Text>
+                      </View>
+                      <MaterialCommunityIcons name="open-in-new" size={18} color={theme.semanticColors.textMuted} />
+                    </Pressable>
+                  ))}
+                </View>
+              ) : <Text style={styles.detailBody}>This talent has not uploaded portfolio samples yet.</Text>}
+            </View>
+          ) : null}
+
           {talent.contact && (talent.contact.phone || talent.contact.email) ? (
             <View style={styles.detailSectionCard}>
               <Text style={styles.detailSectionTitle}>Contact details</Text>
@@ -515,86 +739,6 @@ function TalentDetailScreen({
         </ScrollView>
       )}
 
-      <AppModal animationType="slide" visible={inviteOpen} onRequestClose={() => setInviteOpen(false)}>
-        <ModalSurface style={styles.modalScreen}>
-          <View style={styles.modalHeader}>
-            <View>
-              <Text style={styles.modalTitle}>Invite to opportunity</Text>
-              <Text style={styles.modalSubtitle}>Select the gig you want this talent to consider.</Text>
-            </View>
-            <ModalCloseButton onPress={() => setInviteOpen(false)} accessibilityLabel="Close opportunity invitation" />
-          </View>
-          <ScrollView contentContainerStyle={styles.inviteModalContent} keyboardShouldPersistTaps="handled">
-            <View style={styles.inviteTalentSummary}>
-              <ProfileAvatar
-                label={talent?.display_name || talent?.stage_name || talent?.username || "Talent"}
-                imageUri={talent?.profile_image_url}
-                size={52}
-                borderRadius={26}
-              />
-              <View style={styles.inviteTalentCopy}>
-                <Text style={styles.inviteTalentName}>{talent?.display_name || talent?.stage_name || talent?.username}</Text>
-                <Text style={styles.detailMeta}>The talent will receive this invitation in their gig responses.</Text>
-              </View>
-            </View>
-            <Text style={styles.inviteLabel}>Open opportunity gigs</Text>
-            <View style={styles.inviteGigList}>
-              {availableGigs.map((gig) => {
-                const selected = selectedGigId === gig.id;
-                return (
-                  <Pressable
-                    key={gig.id}
-                    onPress={() => setSelectedGigId(gig.id)}
-                    style={[styles.inviteGigCard, selected ? styles.inviteGigCardActive : undefined]}
-                  >
-                    <View style={styles.inviteGigCopy}>
-                      <Text style={styles.inviteGigTitle}>{gig.title}</Text>
-                      <Text style={styles.inviteGigMeta}>{gig.event_date} • {[gig.city, gig.region].filter(Boolean).join(", ")}</Text>
-                    </View>
-                    <MaterialCommunityIcons
-                      name={selected ? "check-circle" : "circle-outline"}
-                      size={22}
-                      color={selected ? theme.colors.teal[600] : theme.semanticColors.textMuted}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-            <TextField
-              label="Message (optional)"
-              value={inviteNote}
-              onChangeText={setInviteNote}
-              placeholder="Tell the talent why you think they fit this opportunity."
-              multiline
-            />
-            {inviteError ? <Text style={styles.errorText}>{inviteError}</Text> : null}
-            <PrimaryButton
-              label={inviteSubmitting ? "Sending invitation..." : "Send invitation"}
-              disabled={inviteSubmitting || !selectedGigId || !talent}
-              onPress={() => {
-                if (!selectedGigId || !talent) return;
-                void (async () => {
-                  setInviteSubmitting(true);
-                  setInviteError(null);
-                  try {
-                    await api.inviteTalentToGig(token, selectedGigId, {
-                      talent_id: talent.user_id,
-                      note: inviteNote.trim() || undefined,
-                    });
-                    onInvitationSent();
-                    setInviteOpen(false);
-                    setInviteNote("");
-                  } catch (caught) {
-                    setInviteError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to send this invitation.");
-                  } finally {
-                    setInviteSubmitting(false);
-                  }
-                })();
-              }}
-            />
-          </ScrollView>
-        </ModalSurface>
-      </AppModal>
     </Screen>
   );
 }
@@ -651,6 +795,11 @@ const styles = StyleSheet.create({
   detailContent: {
     gap: theme.spacing[4],
     paddingBottom: theme.spacing[8],
+  },
+  detailScreen: {
+    minHeight: 700,
+    backgroundColor: theme.semanticColors.background,
+    gap: theme.spacing[4],
   },
   detailHero: {
     alignItems: "center",
@@ -837,6 +986,10 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textSecondary,
   },
   searchCard: {
+    position: "relative",
+    zIndex: 30,
+    elevation: 30,
+    overflow: "visible",
     borderRadius: theme.radius.lg,
     backgroundColor: theme.semanticColors.surface,
     padding: theme.spacing[4],
@@ -903,7 +1056,12 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textSecondary,
   },
   section: {
+    position: "relative",
+    zIndex: 1,
     gap: theme.spacing[4],
+  },
+  portfolioButton: {
+    width: "100%",
   },
   horizontalList: {
     gap: theme.spacing[3],
@@ -962,6 +1120,11 @@ const styles = StyleSheet.create({
     backgroundColor: theme.semanticColors.infoSoft,
     borderColor: theme.colors.teal[400],
   },
+  inviteGigCardLocked: {
+    backgroundColor: theme.semanticColors.warningSoft,
+    borderColor: theme.colors.gold[300],
+    opacity: 0.88,
+  },
   inviteGigCopy: {
     flex: 1,
     gap: theme.spacing[1],
@@ -975,6 +1138,11 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.body,
     fontSize: theme.typography.size.xs,
     color: theme.semanticColors.textSecondary,
+  },
+  invitationStatusText: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.colors.gold[600],
   },
   modalScreen: {
     flex: 1,
@@ -1003,22 +1171,30 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textSecondary,
   },
   notificationList: {
-    gap: theme.spacing[4],
+    gap: theme.spacing[1],
+    padding: theme.layout.screenPadding,
     paddingBottom: theme.spacing[6],
+  },
+  notificationScreen: {
+    flex: 1,
+    backgroundColor: theme.semanticColors.background,
+  },
+  notificationHeader: {
+    paddingHorizontal: theme.layout.screenPadding,
   },
   notificationRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: theme.spacing[3],
     borderRadius: theme.radius.xl,
-    padding: theme.spacing[5],
+    padding: theme.spacing[2],
     backgroundColor: theme.semanticColors.surface,
     borderWidth: 1,
     borderColor: theme.semanticColors.borderSoft,
   },
   notificationIcon: {
-    width: 38,
-    height: 38,
+    width: 32,
+    height: 32,
     borderRadius: theme.radius.md,
     alignItems: "center",
     justifyContent: "center",
@@ -1058,5 +1234,52 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.body,
     fontSize: theme.typography.size.xs,
     color: theme.semanticColors.textMuted,
+  },
+  invitationSentCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.spacing[2],
+    padding: theme.spacing[3],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.infoSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.teal[300],
+  },
+  invitationSentCopy: {
+    flex: 1,
+    gap: theme.spacing[1],
+  },
+  invitationSentTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.primary,
+  },
+  mediaList: {
+    gap: theme.spacing[2],
+  },
+  mediaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    padding: theme.spacing[3],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.surfaceMuted,
+  },
+  mediaIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: theme.radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  mediaCopy: {
+    flex: 1,
+    gap: theme.spacing[1],
+  },
+  mediaTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textPrimary,
   },
 });

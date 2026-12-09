@@ -90,7 +90,11 @@ export function WorkspaceSwitcherModal({
                 <Pressable
                   key={option.capability}
                   onPress={() => (enabled ? onSelectRole(option.role) : onCreateCapability(option.capability))}
-                  style={[styles.option, active ? styles.optionActive : undefined]}
+                  style={[
+                    styles.option,
+                    option.role === "client" ? styles.optionOrganizer : styles.optionTalent,
+                    active ? styles.optionActive : undefined,
+                  ]}
                 >
                   <View style={[styles.optionIcon, active ? styles.optionIconActive : undefined]}>
                     <MaterialCommunityIcons
@@ -246,6 +250,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.semanticColors.borderSoft,
     ...theme.shadows.card,
+  },
+  optionOrganizer: {
+    backgroundColor: "rgba(242, 232, 211, 0.42)",
+  },
+  optionTalent: {
+    backgroundColor: "rgba(224, 242, 239, 0.5)",
   },
   optionActive: {
     borderColor: theme.semanticColors.primary,
