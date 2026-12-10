@@ -232,13 +232,32 @@ AUTH_TOKEN_TTL_SECONDS = config("DJANGO_AUTH_TOKEN_TTL_SECONDS", default=2592000
 
 REDIS_URL = config("REDIS_URL", default="redis://127.0.0.1:6379/0")
 CHANNELS_USE_REDIS = config("CHANNELS_USE_REDIS", default=IS_PRODUCTION, cast=bool)
+REDIS_CHANNEL_SOCKET_TIMEOUT_SECONDS = config(
+    "REDIS_CHANNEL_SOCKET_TIMEOUT_SECONDS",
+    default=15,
+    cast=int,
+)
+REDIS_CHANNEL_SOCKET_CONNECT_TIMEOUT_SECONDS = config(
+    "REDIS_CHANNEL_SOCKET_CONNECT_TIMEOUT_SECONDS",
+    default=5,
+    cast=int,
+)
 
 if CHANNELS_USE_REDIS:
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
             "CONFIG": {
-                "hosts": [REDIS_URL],
+                # The channel layer waits up to five seconds for a message. The
+                # Redis socket must wait longer than that normal poll interval,
+                # otherwise an empty poll is reported as a connection failure.
+                "hosts": [
+                    {
+                        "address": REDIS_URL,
+                        "socket_timeout": REDIS_CHANNEL_SOCKET_TIMEOUT_SECONDS,
+                        "socket_connect_timeout": REDIS_CHANNEL_SOCKET_CONNECT_TIMEOUT_SECONDS,
+                    }
+                ],
             },
         }
     }
