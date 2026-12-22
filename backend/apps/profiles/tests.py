@@ -47,6 +47,30 @@ class OrganizerProfileUpdateTests(TestCase):
         self.assertEqual(response.data["profile"]["display_name"], self.user.username)
         self.assertTrue(UserProfile.objects.filter(user=self.user).exists())
 
+    def test_personal_information_can_be_edited_without_exposing_or_changing_email(self):
+        response = self.client.patch(
+            "/api/v1/profiles/me/",
+            {
+                "username": "updated_profile_organizer",
+                "email": "changed@example.com",
+                "phone": "233200000299",
+                "profile": {
+                    "first_name": "Ama",
+                    "last_name": "Mensah",
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "updated_profile_organizer")
+        self.assertEqual(self.user.phone, "233200000299")
+        self.assertEqual(self.user.email, "profile-organizer@example.com")
+        self.assertEqual(self.user.profile.first_name, "Ama")
+        self.assertEqual(self.user.profile.last_name, "Mensah")
+        self.assertNotIn("password", response.data)
+
 
 class TalentProfileRecoveryTests(TestCase):
     def setUp(self):

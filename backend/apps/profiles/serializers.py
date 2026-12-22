@@ -454,7 +454,7 @@ class MeSerializer(serializers.ModelSerializer):
             "profile",
             "organizer_profile",
         ]
-        read_only_fields = ["id", "role", "status"]
+        read_only_fields = ["id", "email", "role", "status"]
 
     def get_capabilities(self, obj):
         return obj.capability_values()

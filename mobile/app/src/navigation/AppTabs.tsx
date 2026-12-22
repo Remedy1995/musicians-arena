@@ -25,11 +25,12 @@ type AppTabsProps = {
   token: string;
   onRoleChange: (role: UserRole) => void;
   onCapabilityAdded: (user: UserSummary) => void;
+  onUserUpdated: (user: UserSummary) => void;
   onExit: () => void;
   onSignOut: () => void;
 };
 
-export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, onCapabilityAdded, onExit, onSignOut }: AppTabsProps) {
+export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, onCapabilityAdded, onUserUpdated, onExit, onSignOut }: AppTabsProps) {
   const [activeTab, setActiveTab] = useState<TabKey>("discover");
   const [focusedConversationId, setFocusedConversationId] = useState<string | null>(null);
   const [focusedBookingId, setFocusedBookingId] = useState<string | null>(null);
@@ -85,6 +86,7 @@ export function AppTabs({ role, capabilities, currentUser, token, onRoleChange, 
         token,
     onRoleChange,
     onCapabilityAdded: handleCapabilityAdded,
+    onUserUpdated,
     onExit,
     onSignOut,
     onNavigateTab: setActiveTab,

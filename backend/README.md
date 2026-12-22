@@ -179,6 +179,8 @@ The API stores metadata such as:
 Paystack checkout is now available in test mode through these endpoints:
 
 - `POST /api/v1/payments/bookings/<booking_id>/paystack/initialize/` with `{"payment_type":"deposit"}` or `{"payment_type":"balance"}`.
+- `POST /api/v1/payments/bookings/<booking_id>/charge/` with `{"payment_type":"deposit","provider":"mtn","phone":"0551234567"}` for the in-app Ghana mobile-money flow.
+- `POST /api/v1/payments/bookings/<booking_id>/charge/status/` with the returned `reference` to refresh a pending mobile-money charge.
 - `POST /api/v1/payments/bookings/<booking_id>/paystack/verify/` with the returned `provider_reference` after checkout.
 - `POST /api/v1/payments/paystack/webhook/` for signed `charge.success` notifications.
 

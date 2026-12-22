@@ -191,6 +191,9 @@ export function AppShell() {
           setSession((current) => (current ? { ...current, user: nextUser } : current));
           setRole(nextUser.capabilities.includes("organizer") ? "client" : "talent");
         }}
+        onUserUpdated={(nextUser) => {
+          setSession((current) => (current ? { ...current, user: nextUser } : current));
+        }}
       onExit={() => {
         setSession(null);
         setRole(null);

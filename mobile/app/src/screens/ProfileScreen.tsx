@@ -27,6 +27,7 @@ type ProfileScreenProps = {
   onWorkspacePress?: () => void;
   onOpenWallet?: () => void;
   onStackedDetailChange?: (open: boolean) => void;
+  onUserUpdated?: (user: UserSummary) => void;
   onExit: () => void;
   onSignOut: () => void;
   onNavigateTab: (tab: "discover" | "gigs" | "messages" | "bookings" | "profile") => void;
@@ -37,10 +38,12 @@ type ProfileScreenProps = {
   marketplace: ReturnType<typeof useMarketplaceData>;
 };
 
-type ProfileCategory = "account" | "professional" | "payouts" | "portfolio";
+type ProfileCategory = "personal" | "account" | "professional" | "payouts" | "portfolio";
 
 function profileCategoryLabel(category: ProfileCategory) {
   switch (category) {
+    case "personal":
+      return "Personal Information";
     case "professional":
       return "Professional details";
     case "payouts":
@@ -52,7 +55,7 @@ function profileCategoryLabel(category: ProfileCategory) {
   }
 }
 
-export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOpenWallet, onStackedDetailChange, onSignOut, marketplace }: ProfileScreenProps) {
+export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOpenWallet, onStackedDetailChange, onUserUpdated, onSignOut, marketplace }: ProfileScreenProps) {
   const { width } = useWindowDimensions();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +86,10 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
   const [portfolioEntryMode, setPortfolioEntryMode] = useState<"upload" | "link">("upload");
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
   const [form, setForm] = useState({
+    username: marketplace.me?.username || currentUser.username || "",
+    firstName: marketplace.me?.profile?.first_name || "",
+    lastName: marketplace.me?.profile?.last_name || "",
+    phone: marketplace.me?.phone || currentUser.phone || "",
     displayName: marketplace.me?.profile?.display_name || "",
     bio: marketplace.me?.profile?.bio || "",
     city: marketplace.me?.profile?.city || "",
@@ -139,6 +146,10 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
 
   useEffect(() => {
     setForm({
+      username: marketplace.me?.username || currentUser.username || "",
+      firstName: marketplace.me?.profile?.first_name || "",
+      lastName: marketplace.me?.profile?.last_name || "",
+      phone: marketplace.me?.phone || currentUser.phone || "",
       displayName: marketplace.me?.profile?.display_name || "",
       bio: marketplace.me?.profile?.bio || "",
       city: marketplace.me?.profile?.city || "",
@@ -158,7 +169,7 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
       }
       setSelectedSkillCategoryIds(Array.from(categoryIds));
     }
-  }, [marketplace.me, marketplace.talentProfile, role]);
+  }, [currentUser.phone, currentUser.username, marketplace.me, marketplace.talentProfile, role]);
 
   useEffect(() => {
     setActiveSection("basic");
@@ -459,6 +470,12 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
           <Text style={styles.profileSettingsLabel}>Account</Text>
           <View style={styles.profileCategoryGroup}>
             <ProfileMenuRow
+              title="Personal Information"
+              body="Username, name, phone number, and email"
+              icon="card-account-details-outline"
+              onPress={() => setProfileCategory("personal")}
+            />
+            <ProfileMenuRow
               title={role === "client" ? "Organization information" : "Account information"}
               body={role === "client" ? "Organization, contact, and location" : "Name, contact, and location"}
               icon={role === "client" ? "office-building-outline" : "account-outline"}
@@ -527,6 +544,44 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
         {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
         {profileCategory !== null && (role !== "talent" || activeSection === "basic") ? (
           <>
+            {profileCategory === "personal" ? (
+              <View style={styles.personalInformationSection}>
+                <Text style={styles.categoryIntro}>Update the account details used to identify and contact you. Your email is kept read-only for account security.</Text>
+                <TextField
+                  label="Username"
+                  value={form.username}
+                  onChangeText={(value) => setForm((current) => ({ ...current, username: value }))}
+                  helperText="Used to sign in to your account."
+                />
+                <TextField
+                  label="First name"
+                  value={form.firstName}
+                  onChangeText={(value) => setForm((current) => ({ ...current, firstName: value }))}
+                  placeholder="Enter your first name"
+                />
+                <TextField
+                  label="Last name"
+                  value={form.lastName}
+                  onChangeText={(value) => setForm((current) => ({ ...current, lastName: value }))}
+                  placeholder="Enter your last name"
+                />
+                <TextField
+                  label="Phone number"
+                  value={form.phone}
+                  onChangeText={(value) => setForm((current) => ({ ...current, phone: value }))}
+                  keyboardType="phone-pad"
+                  placeholder="Enter your phone number"
+                />
+                <TextField
+                  label="Email"
+                  value={marketplace.me?.email || currentUser.email}
+                  onChangeText={() => undefined}
+                  keyboardType="email-address"
+                  editable={false}
+                  helperText="Email cannot be changed here. Contact support if you need help with your email address."
+                />
+              </View>
+            ) : null}
             {role === "client" && profileCategory === "account" ? (
               <>
                 <TextField
@@ -788,7 +843,7 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
           <PrimaryButton
             label={saving ? "Saving..." : "Save profile"}
             onPress={() => {
-              void handleSave();
+              void (profileCategory === "personal" ? handleSavePersonalInformation() : handleSave());
             }}
           />
         ) : null}
@@ -883,6 +938,41 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
       setSuccessMessage("Profile updated successfully.");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to save profile.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSavePersonalInformation() {
+    if (!form.username.trim()) {
+      setError("Username is required.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setSuccessMessage(null);
+    try {
+      const updatedUser = await api.updateMe(token, {
+        username: form.username.trim(),
+        phone: form.phone.trim(),
+        profile: {
+          first_name: form.firstName.trim(),
+          last_name: form.lastName.trim(),
+        },
+      });
+      onUserUpdated?.({
+        id: updatedUser.id,
+        username: updatedUser.username,
+        email: updatedUser.email,
+        phone: updatedUser.phone,
+        role: updatedUser.role,
+        status: updatedUser.status,
+        capabilities: updatedUser.capabilities,
+      });
+      await marketplace.refresh();
+      setSuccessMessage("Personal information updated successfully.");
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to save personal information.");
     } finally {
       setSaving(false);
     }
@@ -1505,6 +1595,14 @@ const styles = StyleSheet.create({
   profileSettings: {
     gap: theme.spacing[3],
     marginTop: theme.spacing[2],
+  },
+  personalInformationSection: {
+    gap: theme.spacing[4],
+    padding: theme.spacing[4],
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
   },
   profileSettingsLabel: {
     marginTop: theme.spacing[2],

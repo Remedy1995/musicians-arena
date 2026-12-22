@@ -150,6 +150,39 @@ class PaystackVerifySerializer(serializers.Serializer):
     reference = serializers.CharField(max_length=255)
 
 
+class PaystackMobileMoneyChargeSerializer(serializers.Serializer):
+    payment_type = serializers.ChoiceField(
+        choices=[
+            Payment.PaymentType.DEPOSIT,
+            Payment.PaymentType.BALANCE,
+            Payment.PaymentType.FULL,
+        ]
+    )
+    provider = serializers.ChoiceField(
+        choices=[
+            ("mtn", "MTN"),
+            ("atl", "AT Money / Airtel Money"),
+            ("vod", "Telecel"),
+        ]
+    )
+    phone = serializers.CharField(max_length=20, min_length=9)
+
+
+class PaystackMobileMoneyStatusSerializer(serializers.Serializer):
+    reference = serializers.CharField(max_length=255)
+
+
+class PaystackMobileMoneyResponseSerializer(serializers.Serializer):
+    payment_id = serializers.UUIDField()
+    payment_type = serializers.CharField()
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    currency_code = serializers.CharField()
+    provider_reference = serializers.CharField()
+    provider = serializers.CharField()
+    status = serializers.CharField()
+    display_text = serializers.CharField(allow_blank=True)
+
+
 class PaystackCheckoutSerializer(serializers.Serializer):
     payment_id = serializers.UUIDField()
     payment_type = serializers.CharField()

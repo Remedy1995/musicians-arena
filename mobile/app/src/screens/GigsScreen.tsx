@@ -6,7 +6,7 @@ import { UserRole } from "../AppShell";
 import { DateTimeField } from "../components/DateTimeField";
 import { AppModal } from "../components/AppModal";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
-import { GigDetailItem, GigInterestItem, GigListItem, TalentDetailItem, TalentListItem, UserSummary } from "../services/api/types";
+import { BookingItem, GigDetailItem, GigInterestItem, GigListItem, TalentDetailItem, TalentListItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { GigCard } from "../components/GigCard";
@@ -126,6 +126,13 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
     const gig = [...marketplace.gigs, ...marketplace.myGigs].find((item) => item.id === focusedGigId);
     setSelectedGigId(focusedGigId);
     if (role === "client") {
+      const activeBooking = gig ? findBookingForGig(gig.id, gig, marketplace.bookings) : null;
+      if (activeBooking) {
+        setFocusedBookingId(activeBooking.id);
+        onNavigateTab("bookings");
+        setFocusedGigId(null);
+        return;
+      }
       void openOrganizerGig(focusedGigId);
     } else {
       setGigDetail(null);
@@ -138,7 +145,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
       void api.gigDetail(token, focusedGigId).then(setGigDetail).catch(() => setGigDetail(null));
     }
     setFocusedGigId(null);
-  }, [focusedGigId, marketplace.gigs, marketplace.myGigs, role, setFocusedGigId, token]);
+  }, [focusedGigId, marketplace.bookings, marketplace.gigs, marketplace.myGigs, onNavigateTab, role, setFocusedBookingId, setFocusedGigId, token]);
 
   function getInterestStatusLabel(status: string | null | undefined) {
     switch (status) {
@@ -301,7 +308,13 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                     });
                     setInterestOpen(true);
                   } else {
-                    void openOrganizerGig(gig.id);
+                    const activeBooking = findBookingForGig(gig.id, gig, marketplace.bookings);
+                    if (activeBooking) {
+                      setFocusedBookingId(activeBooking.id);
+                      onNavigateTab("bookings");
+                    } else {
+                      void openOrganizerGig(gig.id);
+                    }
                   }
                 }}
                 title={gig.title}
@@ -1178,6 +1191,14 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
     setActiveApplicantTab("interested");
     try {
       const detail = await api.gigDetail(token, gigId);
+      const nextTab = ["Booking in progress", "Talent ready for booking"].includes(detail.availability_label) || detail.interests.some((interest) => interest.status === "invite_accepted")
+        ? "accepted"
+        : detail.interests.some((interest) => interest.status === "invited")
+          ? "invited"
+          : detail.interests.some((interest) => interest.status === "shortlisted")
+            ? "shortlisted"
+            : "interested";
+      setActiveApplicantTab(nextTab);
       setGigDetail(detail);
     } catch (caught) {
       setGigDetailError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to load gig details.");
@@ -1319,6 +1340,13 @@ function formatPhone(phone: string) {
   if (normalized.startsWith("233") && !normalized.startsWith("+")) return `+${normalized}`;
   if (normalized.startsWith("0") && normalized.length === 10) return `+233 ${normalized.slice(1)}`;
   return phone;
+}
+
+function findBookingForGig(gigId: string, gig: GigListItem, bookings: BookingItem[]) {
+  return bookings.find((booking) => {
+    if (booking.gig) return booking.gig === gigId && !["cancelled", "refunded", "completed"].includes(booking.status);
+    return booking.title === gig.title && booking.event_date === gig.event_date && !["cancelled", "refunded", "completed"].includes(booking.status);
+  }) ?? null;
 }
 
 const styles = StyleSheet.create({

@@ -4,6 +4,8 @@ from apps.payments.views import (
     BookingPaymentCreateView,
     BookingPaymentSummaryView,
     PaystackInitializeView,
+    PaystackMobileMoneyChargeView,
+    PaystackMobileMoneyStatusView,
     PaystackVerifyView,
     PaystackWebhookView,
     PaymentListView,
@@ -23,6 +25,8 @@ urlpatterns = [
     path("bookings/<uuid:booking_id>/summary/", BookingPaymentSummaryView.as_view(), name="booking-payment-summary"),
     path("bookings/<uuid:booking_id>/pay/", BookingPaymentCreateView.as_view(), name="booking-payment-create"),
     path("bookings/<uuid:booking_id>/paystack/initialize/", PaystackInitializeView.as_view(), name="paystack-initialize"),
+    path("bookings/<uuid:booking_id>/charge/", PaystackMobileMoneyChargeView.as_view(), name="booking-charge"),
+    path("bookings/<uuid:booking_id>/charge/status/", PaystackMobileMoneyStatusView.as_view(), name="booking-charge-status"),
     path("bookings/<uuid:booking_id>/paystack/verify/", PaystackVerifyView.as_view(), name="paystack-verify"),
     path("paystack/webhook/", PaystackWebhookView.as_view(), name="paystack-webhook"),
 ]

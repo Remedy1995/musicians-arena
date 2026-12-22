@@ -4,6 +4,7 @@ import {
   BookingItem,
   BookingPaymentSummary,
   PaystackCheckout,
+  PaystackMobileMoneyPayment,
   ConversationItem,
   DisputeItem,
   EventType,
@@ -75,7 +76,7 @@ export const api = {
   me: (token: string) => apiRequest<MeResponse>("/profiles/me/", { token }),
   updateMe: (
     token: string,
-    payload: Partial<Pick<MeResponse, "username" | "email" | "phone">> & {
+    payload: Partial<Pick<MeResponse, "username" | "phone">> & {
       profile?: Partial<MeResponse["profile"]>;
       organizer_profile?: Partial<NonNullable<MeResponse["organizer_profile"]>>;
     },
@@ -172,6 +173,17 @@ export const api = {
       method: "POST",
       token,
       body: { payment_type: paymentType },
+    }),
+  initializePaystackMobileMoneyPayment: (
+    token: string,
+    bookingId: string,
+    payload: { payment_type: "deposit" | "balance" | "full"; provider: "mtn" | "atl" | "vod"; phone: string },
+  ) => apiRequest<PaystackMobileMoneyPayment>(`/payments/bookings/${bookingId}/charge/`, { method: "POST", token, body: payload }),
+  checkPaystackMobileMoneyPayment: (token: string, bookingId: string, reference: string) =>
+    apiRequest<PaystackMobileMoneyPayment>(`/payments/bookings/${bookingId}/charge/status/`, {
+      method: "POST",
+      token,
+      body: { reference },
     }),
   verifyPaystackPayment: (token: string, bookingId: string, reference: string) =>
     apiRequest(`/payments/bookings/${bookingId}/paystack/verify/`, {

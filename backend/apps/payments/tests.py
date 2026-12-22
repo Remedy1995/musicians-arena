@@ -21,6 +21,8 @@ from apps.payments.services import (
     refresh_booking_after_payment,
     release_completion_payout,
     initialize_paystack_payment,
+    initialize_paystack_mobile_money_payment,
+    check_paystack_mobile_money_payment,
     execute_paystack_payout,
     execute_paystack_refund,
     _paystack_request,
@@ -431,6 +433,63 @@ class BookingPaymentPolicyTests(TestCase):
         payload = paystack_request.call_args.args[2]
         self.assertEqual(payload["amount"], 4000)
         self.assertEqual(payload["currency"], "GHS")
+
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_example")
+    @patch("apps.payments.services._paystack_request")
+    def test_mobile_money_charge_uses_server_amount_and_provider(self, paystack_request):
+        booking = self.make_booking()
+        paystack_request.return_value = {
+            "reference": "mobile-money-reference",
+            "status": "pay_offline",
+            "display_text": "Please complete authorization process on your mobile phone",
+        }
+
+        payment, charge = initialize_paystack_mobile_money_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.DEPOSIT,
+            provider="mtn",
+            phone="+233 55 123 4567",
+        )
+
+        payload = paystack_request.call_args.args[2]
+        self.assertEqual(payload["amount"], 4000)
+        self.assertEqual(payload["mobile_money"], {"phone": "0551234567", "provider": "mtn"})
+        self.assertEqual(payment.status, Payment.Status.PROCESSING)
+        self.assertEqual(charge["status"], "pay_offline")
+
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_example")
+    @patch("apps.payments.services._paystack_request")
+    def test_mobile_money_status_success_holds_funds(self, paystack_request):
+        booking = self.make_booking()
+        paystack_request.return_value = {
+            "reference": "mobile-money-reference",
+            "status": "pay_offline",
+            "display_text": "Approve on your phone",
+        }
+        payment, _ = initialize_paystack_mobile_money_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.DEPOSIT,
+            provider="mtn",
+            phone="0551234567",
+        )
+        paystack_request.return_value = {
+            "reference": payment.provider_reference,
+            "amount": 4000,
+            "currency": "GHS",
+            "status": "success",
+            "gateway_response": "Approved",
+            "fees": 100,
+        }
+
+        updated, charge = check_paystack_mobile_money_payment(payment=payment)
+
+        booking.refresh_from_db()
+        self.assertEqual(updated.status, Payment.Status.SUCCESSFUL)
+        self.assertEqual(updated.fund_state, Payment.FundState.HELD)
+        self.assertEqual(charge["status"], "success")
+        self.assertEqual(booking.status, Booking.Status.CONFIRMED)
 
     @override_settings(PAYSTACK_SECRET_KEY="sk_test_example")
     @patch("apps.payments.services._paystack_request")

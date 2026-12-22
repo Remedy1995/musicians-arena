@@ -4,7 +4,7 @@ import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
-import { BookingItem, BookingPaymentSummary, DisputeItem, ReviewItem, UserSummary } from "../services/api/types";
+import { BookingItem, BookingPaymentSummary, DisputeItem, PaystackMobileMoneyPayment, ReviewItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { BookingCard } from "../components/BookingCard";
@@ -36,6 +36,7 @@ type BookingsScreenProps = {
 
 type ClientBookingFilterKey = "pending" | "active" | "countered" | "awaiting_deposit" | "confirmed" | "closed";
 type TalentBookingFilterKey = "requests" | "active" | "closed";
+type MobileMoneyProvider = "mtn" | "atl" | "vod";
 
 export function BookingsScreen({
   role,
@@ -135,6 +136,13 @@ export function BookingsScreen({
   const [loadingSelectedBooking, setLoadingSelectedBooking] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [paymentSummary, setPaymentSummary] = useState<BookingPaymentSummary | null>(null);
+  const [paymentFlowOpen, setPaymentFlowOpen] = useState(false);
+  const [paymentFlowType, setPaymentFlowType] = useState<"deposit" | "balance" | "full">("deposit");
+  const [mobileMoneyProvider, setMobileMoneyProvider] = useState<MobileMoneyProvider>("mtn");
+  const [mobileMoneyPhone, setMobileMoneyPhone] = useState(currentUser.phone || "");
+  const [mobileMoneyPayment, setMobileMoneyPayment] = useState<PaystackMobileMoneyPayment | null>(null);
+  const [mobileMoneySubmitting, setMobileMoneySubmitting] = useState(false);
+  const [mobileMoneyError, setMobileMoneyError] = useState<string | null>(null);
   const [paystackCheckout, setPaystackCheckout] = useState<{
     paymentType: "deposit" | "balance" | "full";
     amount: string;
@@ -205,9 +213,9 @@ export function BookingsScreen({
   }, [actionOpen, selectedBooking, token]);
 
   useEffect(() => {
-    onStackedDetailChange?.(actionOpen || historyOpen || disputeOpen || activeActionForm !== null);
+    onStackedDetailChange?.(actionOpen || paymentFlowOpen || historyOpen || disputeOpen || activeActionForm !== null);
     return () => onStackedDetailChange?.(false);
-  }, [actionOpen, activeActionForm, disputeOpen, historyOpen, onStackedDetailChange]);
+  }, [actionOpen, activeActionForm, disputeOpen, historyOpen, onStackedDetailChange, paymentFlowOpen]);
 
   useEffect(() => {
     if (!selectedBooking || !actionOpen) return;
@@ -232,6 +240,15 @@ export function BookingsScreen({
     });
     return () => subscription.remove();
   }, [actionOpen, paystackCheckout, selectedBookingId, token]);
+
+  useEffect(() => {
+    if (!paymentFlowOpen || !mobileMoneyPayment || !selectedBookingId) return;
+    if (!["pay_offline", "pending", "processing"].includes(mobileMoneyPayment.status)) return;
+    const interval = setInterval(() => {
+      void refreshMobileMoneyPayment();
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [mobileMoneyPayment?.provider_reference, mobileMoneyPayment?.status, paymentFlowOpen, selectedBookingId]);
 
   return (
     <Screen>
@@ -293,7 +310,39 @@ export function BookingsScreen({
 
       </> : null}
 
-      {actionOpen && activeActionForm === null && !historyOpen ? (
+      {paymentFlowOpen && selectedBooking ? (
+        <PaymentFlowScreen
+          booking={selectedBooking}
+          paymentType={paymentFlowType}
+          provider={mobileMoneyProvider}
+          phone={mobileMoneyPhone}
+          payment={mobileMoneyPayment}
+          submitting={mobileMoneySubmitting}
+          error={mobileMoneyError}
+          onBack={() => setPaymentFlowOpen(false)}
+          onProviderChange={setMobileMoneyProvider}
+          onPhoneChange={setMobileMoneyPhone}
+          onSubmit={() => {
+            void handleMobileMoneyCharge();
+          }}
+          onCheckStatus={() => {
+            void refreshMobileMoneyPayment();
+          }}
+          onRestart={() => {
+            setMobileMoneyPayment(null);
+            setMobileMoneyError(null);
+          }}
+          onUseSecureCheckout={() => {
+            setPaymentFlowOpen(false);
+            void handlePaystackPayment(paymentFlowType);
+          }}
+          onDone={() => {
+            setPaymentFlowOpen(false);
+            setMobileMoneyPayment(null);
+          }}
+        />
+      ) : null}
+      {actionOpen && !paymentFlowOpen && activeActionForm === null && !historyOpen ? (
         <View style={styles.detailScreen}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
@@ -445,19 +494,19 @@ export function BookingsScreen({
                   {loadingPaymentSummary ? <Text style={styles.paymentHint}>Checking available payment actions...</Text> : null}
                   {!loadingPaymentSummary && paymentSummary?.can_pay_deposit ? (
                     <PrimaryButton
-                      label={submitting ? "Opening checkout..." : "Pay deposit to secure booking"}
+                      label="Pay deposit"
                       disabled={submitting}
                       onPress={() => {
-                        void handlePaystackPayment("deposit");
+                        openPaymentFlow("deposit");
                       }}
                     />
                   ) : null}
                   {!loadingPaymentSummary && paymentSummary?.can_pay_balance ? (
                     <PrimaryButton
-                      label={submitting ? "Opening checkout..." : "Pay balance"}
+                      label="Pay balance"
                       disabled={submitting}
                       onPress={() => {
-                        void handlePaystackPayment("balance");
+                        openPaymentFlow("balance");
                       }}
                     />
                   ) : null}
@@ -468,15 +517,18 @@ export function BookingsScreen({
                     <View style={styles.checkoutPendingCard}>
                       <View style={styles.checkoutPendingHeader}>
                         <MaterialCommunityIcons name="lock-check-outline" size={18} color={theme.colors.teal[600]} />
-                        <Text style={styles.checkoutPendingTitle}>Checkout started</Text>
+                        <Text style={styles.checkoutPendingTitle}>Payment ready</Text>
                       </View>
+                      <Text style={styles.checkoutPendingAmount}>
+                        {formatMoney(selectedBooking.currency_code, paystackCheckout.amount)} · {paystackCheckout.paymentType === "deposit" ? "Deposit" : "Balance"}
+                      </Text>
                       <Text style={styles.checkoutPendingBody}>
-                        Complete the {paystackCheckout.paymentType} payment in secure checkout, then return here to verify it.
+                        Your payment is prepared inside the app. Continue to secure checkout to complete authentication, then return here and verify the payment.
                       </Text>
                       <SecondaryButton
-                        label="Open secure checkout again"
+                        label="Continue to secure payment"
                         onPress={() => {
-                          void Linking.openURL(paystackCheckout.authorizationUrl);
+                          void openPaystackCheckout();
                         }}
                       />
                       <PrimaryButton
@@ -890,6 +942,9 @@ export function BookingsScreen({
     setActionError(null);
     setPaymentSummary(null);
     setPaystackCheckout(null);
+    setPaymentFlowOpen(false);
+    setMobileMoneyPayment(null);
+    setMobileMoneyError(null);
     setLoadingSelectedBooking(true);
     setActionOpen(true);
     try {
@@ -1055,6 +1110,48 @@ async function handleCounteroffer() {
     }
   }
 
+  function openPaymentFlow(paymentType: "deposit" | "balance" | "full") {
+    setPaymentFlowType(paymentType);
+    setMobileMoneyPayment(null);
+    setMobileMoneyError(null);
+    setMobileMoneyPhone(currentUser.phone || "");
+    setPaymentFlowOpen(true);
+  }
+
+  async function handleMobileMoneyCharge() {
+    if (!selectedBooking) return;
+    setMobileMoneySubmitting(true);
+    setMobileMoneyError(null);
+    try {
+      const payment = await api.initializePaystackMobileMoneyPayment(token, selectedBooking.id, {
+        payment_type: paymentFlowType,
+        provider: mobileMoneyProvider,
+        phone: mobileMoneyPhone,
+      });
+      setMobileMoneyPayment(payment);
+      if (payment.status === "success") await refreshBookingPaymentState(selectedBooking.id);
+    } catch (caught) {
+      setMobileMoneyError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to start mobile-money payment.");
+    } finally {
+      setMobileMoneySubmitting(false);
+    }
+  }
+
+  async function refreshMobileMoneyPayment() {
+    if (!selectedBooking || !mobileMoneyPayment) return;
+    setMobileMoneySubmitting(true);
+    setMobileMoneyError(null);
+    try {
+      const payment = await api.checkPaystackMobileMoneyPayment(token, selectedBooking.id, mobileMoneyPayment.provider_reference);
+      setMobileMoneyPayment(payment);
+      if (payment.status === "success") await refreshBookingPaymentState(selectedBooking.id);
+    } catch (caught) {
+      setMobileMoneyError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to refresh payment status.");
+    } finally {
+      setMobileMoneySubmitting(false);
+    }
+  }
+
   async function handlePaystackPayment(paymentType: "deposit" | "balance" | "full") {
     if (!selectedBooking) return;
     setSubmitting(true);
@@ -1067,11 +1164,22 @@ async function handleCounteroffer() {
         authorizationUrl: checkout.authorization_url,
         reference: checkout.provider_reference,
       });
-      await Linking.openURL(checkout.authorization_url);
     } catch (caught) {
-      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to open secure checkout.");
+      setActionError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to prepare secure payment.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function openPaystackCheckout() {
+    if (!paystackCheckout) return;
+    setActionError(null);
+    try {
+      const canOpen = await Linking.canOpenURL(paystackCheckout.authorizationUrl);
+      if (!canOpen) throw new Error("Secure payment is not available on this device right now.");
+      await Linking.openURL(paystackCheckout.authorizationUrl);
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : "Unable to open secure payment.");
     }
   }
 
@@ -1102,6 +1210,9 @@ async function handleCounteroffer() {
     setLoadingSelectedBooking(false);
     setPaymentSummary(null);
     setPaystackCheckout(null);
+    setPaymentFlowOpen(false);
+    setMobileMoneyPayment(null);
+    setMobileMoneyError(null);
     setBookingReviews([]);
     setForm({
       quotedAmount: "",
@@ -1111,6 +1222,145 @@ async function handleCounteroffer() {
       counterNotes: "",
     });
   }
+}
+
+function PaymentFlowScreen({
+  booking,
+  paymentType,
+  provider,
+  phone,
+  payment,
+  submitting,
+  error,
+  onBack,
+  onProviderChange,
+  onPhoneChange,
+  onSubmit,
+  onCheckStatus,
+  onRestart,
+  onUseSecureCheckout,
+  onDone,
+}: {
+  booking: BookingItem;
+  paymentType: "deposit" | "balance" | "full";
+  provider: MobileMoneyProvider;
+  phone: string;
+  payment: PaystackMobileMoneyPayment | null;
+  submitting: boolean;
+  error: string | null;
+  onBack: () => void;
+  onProviderChange: (provider: MobileMoneyProvider) => void;
+  onPhoneChange: (phone: string) => void;
+  onSubmit: () => void;
+  onCheckStatus: () => void;
+  onRestart: () => void;
+  onUseSecureCheckout: () => void;
+  onDone: () => void;
+}) {
+  const paymentLabel = paymentType === "deposit" ? "deposit" : paymentType === "balance" ? "balance" : "booking";
+  const paymentInProgress = payment && ["pay_offline", "pending", "processing"].includes(payment.status);
+  const paymentSuccessful = payment?.status === "success";
+  const paymentFailed = payment && ["failed", "abandoned", "reversed"].includes(payment.status);
+
+  return (
+    <View style={styles.detailScreen}>
+      <View style={styles.modalHeader}>
+        <View style={styles.modalTitleWrap}>
+          <Text style={styles.modalTitle}>Pay {paymentLabel}</Text>
+          <Text style={styles.modalSubtitle}>Complete payment securely without leaving Musician's Arena.</Text>
+        </View>
+        <Pressable onPress={onBack} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to booking">
+          <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+        </Pressable>
+      </View>
+      <ScrollView style={styles.modalScroll} contentContainerStyle={styles.paymentFlowContent}>
+        <View style={styles.paymentFlowSummaryCard}>
+          <Text style={styles.paymentFlowEyebrow}>PAYMENT AMOUNT</Text>
+          <Text style={styles.paymentFlowAmount}>{formatMoney(booking.currency_code, payment?.amount || (paymentType === "deposit" ? booking.deposit_amount : booking.balance_amount))}</Text>
+          <Text style={styles.paymentFlowTitle}>{booking.title}</Text>
+          <Text style={styles.paymentHint}>{paymentType === "deposit" ? "Deposit to secure this booking." : "Remaining balance for this booking."}</Text>
+        </View>
+
+        {!payment ? (
+          <>
+            <View style={styles.paymentFlowSection}>
+              <Text style={styles.sectionMiniTitle}>Choose how to pay</Text>
+              <View style={styles.paymentMethodRow}>
+                <View style={[styles.paymentMethodChip, styles.paymentMethodChipActive]}>
+                  <MaterialCommunityIcons name="cellphone-check" size={18} color={theme.semanticColors.primary} />
+                  <Text style={styles.paymentMethodChipActiveLabel}>Mobile Money</Text>
+                </View>
+                <Pressable onPress={onUseSecureCheckout} style={styles.paymentMethodChip}>
+                  <MaterialCommunityIcons name="credit-card-outline" size={18} color={theme.semanticColors.textMuted} />
+                  <Text style={styles.paymentMethodChipLabel}>Card / other</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.paymentHint}>Mobile Money keeps the payment journey in the app. You will approve the charge on the phone number below.</Text>
+            </View>
+            <View style={styles.paymentFlowSection}>
+              <Text style={styles.sectionMiniTitle}>Mobile Money provider</Text>
+              <View style={styles.providerRow}>
+                {([
+                  ["mtn", "MTN"],
+                  ["atl", "AT / Airtel"],
+                  ["vod", "Telecel"],
+                ] as const).map(([key, label]) => (
+                  <Pressable
+                    key={key}
+                    onPress={() => onProviderChange(key)}
+                    style={[styles.providerChip, provider === key ? styles.providerChipActive : undefined]}
+                  >
+                    <Text style={[styles.providerChipLabel, provider === key ? styles.providerChipLabelActive : undefined]}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <TextField
+                label="Mobile Money number"
+                value={phone}
+                onChangeText={onPhoneChange}
+                placeholder="055 123 4567"
+                keyboardType="phone-pad"
+                helperText="Use the number registered with your selected provider."
+              />
+            </View>
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <PrimaryButton label={submitting ? "Requesting approval..." : "Request payment approval"} disabled={submitting} onPress={onSubmit} />
+            <SecondaryButton label="Use secure card checkout instead" onPress={onUseSecureCheckout} />
+          </>
+        ) : (
+          <View style={[styles.paymentFlowStatusCard, paymentSuccessful ? styles.paymentFlowStatusSuccess : undefined, paymentFailed ? styles.paymentFlowStatusFailed : undefined]}>
+            <View style={styles.paymentFlowStatusHeader}>
+              <MaterialCommunityIcons
+                name={paymentSuccessful ? "check-circle-outline" : paymentFailed ? "alert-circle-outline" : "cellphone-message"}
+                size={22}
+                color={paymentSuccessful ? theme.colors.teal[600] : paymentFailed ? theme.colors.ember[600] : theme.colors.gold[600]}
+              />
+              <Text style={styles.paymentFlowStatusTitle}>
+                {paymentSuccessful ? "Payment received" : paymentFailed ? "Payment was not completed" : "Approve on your phone"}
+              </Text>
+            </View>
+            <Text style={styles.paymentFlowStatusBody}>
+              {paymentSuccessful
+                ? "Your payment has been confirmed and the booking status is being updated."
+                : paymentFailed
+                  ? "The mobile-money charge did not complete. You can start a new payment attempt or use secure checkout."
+                  : payment.display_text || "Check your phone and approve the payment request from your mobile-money provider."}
+            </Text>
+            {paymentInProgress ? (
+              <PrimaryButton label={submitting ? "Checking payment..." : "Check payment status"} disabled={submitting} onPress={onCheckStatus} />
+            ) : null}
+            {paymentSuccessful ? <PrimaryButton label="Back to booking" onPress={onDone} /> : null}
+            {paymentFailed ? (
+              <>
+                <PrimaryButton label="Try mobile money again" onPress={onRestart} />
+                <SecondaryButton label="Use secure card checkout" onPress={onUseSecureCheckout} />
+              </>
+            ) : null}
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
 }
 
 function buildAcceptTerms(booking: BookingItem | null, latestOffer: BookingItem["latest_offer"]) {
@@ -1568,10 +1818,140 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     color: theme.colors.teal[600],
   },
+  checkoutPendingAmount: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.md,
+    color: theme.semanticColors.textPrimary,
+  },
   checkoutPendingBody: {
     fontFamily: theme.typography.fontFamily.body,
     fontSize: theme.typography.size.xs,
     lineHeight: theme.typography.lineHeight.xs,
+    color: theme.semanticColors.textSecondary,
+  },
+  paymentFlowContent: {
+    padding: theme.layout.screenPadding,
+    gap: theme.spacing[4],
+    paddingBottom: theme.spacing[8],
+  },
+  paymentFlowSummaryCard: {
+    borderRadius: theme.radius.xl,
+    padding: theme.spacing[5],
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+    gap: theme.spacing[2],
+    ...theme.shadows.card,
+  },
+  paymentFlowEyebrow: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    letterSpacing: 0.8,
+    color: theme.semanticColors.textMuted,
+  },
+  paymentFlowAmount: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.xl,
+    color: theme.semanticColors.textPrimary,
+  },
+  paymentFlowTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.md,
+    color: theme.semanticColors.textPrimary,
+  },
+  paymentFlowSection: {
+    borderRadius: theme.radius.xl,
+    padding: theme.spacing[4],
+    backgroundColor: theme.semanticColors.surfaceMuted,
+    gap: theme.spacing[3],
+  },
+  paymentMethodRow: {
+    flexDirection: "row",
+    gap: theme.spacing[2],
+  },
+  paymentMethodChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.spacing[1],
+    minHeight: 48,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing[2],
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+    backgroundColor: theme.semanticColors.surface,
+  },
+  paymentMethodChipActive: {
+    borderColor: theme.colors.teal[400],
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  paymentMethodChipLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.textMuted,
+  },
+  paymentMethodChipActiveLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.primary,
+  },
+  providerRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.spacing[2],
+  },
+  providerChip: {
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[2],
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+    backgroundColor: theme.semanticColors.surface,
+  },
+  providerChipActive: {
+    borderColor: theme.colors.teal[400],
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  providerChipLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.textSecondary,
+  },
+  providerChipLabelActive: {
+    color: theme.semanticColors.primary,
+  },
+  paymentFlowStatusCard: {
+    borderRadius: theme.radius.xl,
+    padding: theme.spacing[5],
+    backgroundColor: theme.semanticColors.warningSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.gold[300],
+    gap: theme.spacing[3],
+  },
+  paymentFlowStatusSuccess: {
+    backgroundColor: theme.semanticColors.infoSoft,
+    borderColor: theme.colors.teal[300],
+  },
+  paymentFlowStatusFailed: {
+    backgroundColor: theme.semanticColors.dangerSoft,
+    borderColor: theme.colors.ember[300],
+  },
+  paymentFlowStatusHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  paymentFlowStatusTitle: {
+    flex: 1,
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.md,
+    color: theme.semanticColors.textPrimary,
+  },
+  paymentFlowStatusBody: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.sm,
+    lineHeight: theme.typography.lineHeight.sm,
     color: theme.semanticColors.textSecondary,
   },
   disputeList: {

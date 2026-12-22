@@ -5,6 +5,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+import re
 from urllib.parse import urlencode
 
 from django.conf import settings
@@ -376,6 +377,120 @@ def initialize_paystack_payment(*, booking: Booking, payer, payment_type):
     payment.metadata_json = metadata
     payment.save(update_fields=["provider_reference", "metadata_json", "updated_at"])
     return payment, metadata["paystack"]
+
+
+def normalize_ghana_mobile_number(phone):
+    normalized = re.sub(r"[^0-9+]", "", str(phone or "").strip())
+    if normalized.startswith("+233"):
+        normalized = "0" + normalized[4:]
+    elif normalized.startswith("233"):
+        normalized = "0" + normalized[3:]
+    if not re.fullmatch(r"0\d{9}", normalized):
+        raise PaystackError("Enter a valid Ghana mobile-money number.")
+    return normalized
+
+
+def initialize_paystack_mobile_money_payment(*, booking: Booking, payer, payment_type, provider, phone):
+    amount = payment_target_for_type(booking=booking, payment_type=payment_type)
+    normalized_phone = normalize_ghana_mobile_number(phone)
+    existing = Payment.objects.filter(
+        booking=booking,
+        payer=payer,
+        payment_type=payment_type,
+        provider="paystack",
+        status__in=[Payment.Status.PENDING, Payment.Status.PROCESSING],
+    ).order_by("-created_at").first()
+    if existing:
+        existing_paystack = existing.metadata_json.get("paystack", {})
+        if (
+            existing.amount == amount
+            and existing_paystack.get("flow") == "mobile_money"
+            and existing_paystack.get("provider") == provider
+            and existing_paystack.get("phone") == normalized_phone
+        ):
+            return existing, {
+                "status": existing_paystack.get("status") or "pending",
+                "display_text": existing_paystack.get("display_text") or "",
+            }
+
+    payment = Payment.objects.create(
+        booking=booking,
+        payer=payer,
+        payment_type=payment_type,
+        amount=amount,
+        currency_code=booking.currency_code,
+        provider="paystack",
+        status=Payment.Status.PROCESSING,
+        fund_state=Payment.FundState.PENDING,
+        metadata_json={"payment_type": payment_type, "booking_id": str(booking.id)},
+    )
+    reference = f"ma-{booking.id.hex}-{payment.id.hex}"
+    payload = {
+        "email": payer.email,
+        "amount": paystack_amount_subunit(amount, booking.currency_code),
+        "currency": booking.currency_code,
+        "reference": reference,
+        "mobile_money": {
+            "phone": normalized_phone,
+            "provider": provider,
+        },
+        "metadata": {
+            "booking_id": str(booking.id),
+            "payment_id": str(payment.id),
+            "payment_type": payment_type,
+            "platform": "musicians-arena",
+            "flow": "mobile_money",
+        },
+    }
+    try:
+        charge_data = _paystack_request("POST", "/charge", payload)
+    except PaystackError as exc:
+        payment.status = Payment.Status.FAILED
+        payment.metadata_json = {**payment.metadata_json, "paystack_error": str(exc)}
+        payment.save(update_fields=["status", "metadata_json", "updated_at"])
+        raise
+
+    payment.provider_reference = charge_data.get("reference") or reference
+    payment.metadata_json = {
+        **payment.metadata_json,
+        "paystack": {
+            "flow": "mobile_money",
+            "provider": provider,
+            "phone": normalized_phone,
+            "status": charge_data.get("status") or "pending",
+            "display_text": charge_data.get("display_text") or "",
+        },
+    }
+    payment.save(update_fields=["provider_reference", "metadata_json", "updated_at"])
+    if charge_data.get("status") == "success":
+        finalize_paystack_payment(payment=payment, paystack_data=charge_data)
+    elif charge_data.get("status") in {"failed", "abandoned", "reversed"}:
+        payment.status = Payment.Status.FAILED
+        payment.save(update_fields=["status", "updated_at"])
+    return payment, charge_data
+
+
+def check_paystack_mobile_money_payment(*, payment: Payment):
+    if payment.status == Payment.Status.SUCCESSFUL and payment.fund_state == Payment.FundState.HELD:
+        return payment, {"status": "success", "display_text": "Payment received."}
+    charge_data = _paystack_request("GET", f"/charge/{payment.provider_reference}")
+    if charge_data.get("status") == "success":
+        finalize_paystack_payment(payment=payment, paystack_data=charge_data)
+    elif charge_data.get("status") in {"failed", "abandoned", "reversed"}:
+        payment.status = Payment.Status.FAILED
+        payment.metadata_json = {
+            **payment.metadata_json,
+            "paystack": {
+                **payment.metadata_json.get("paystack", {}),
+                "status": charge_data.get("status"),
+                "gateway_response": charge_data.get("gateway_response"),
+            },
+        }
+        payment.save(update_fields=["status", "metadata_json", "updated_at"])
+    else:
+        payment.status = Payment.Status.PROCESSING
+        payment.save(update_fields=["status", "updated_at"])
+    return payment, charge_data
 
 
 def finalize_paystack_payment(*, payment: Payment, paystack_data):

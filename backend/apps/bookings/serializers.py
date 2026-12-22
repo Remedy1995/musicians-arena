@@ -21,6 +21,7 @@ def booking_is_legacy_negotiation(booking: Booking) -> bool:
 
 class BookingSerializer(serializers.ModelSerializer):
     client_id = serializers.UUIDField(source="client.id", read_only=True)
+    gig = serializers.PrimaryKeyRelatedField(read_only=True)
     talent_id = serializers.PrimaryKeyRelatedField(
         source="talent",
         queryset=Booking._meta.get_field("talent").remote_field.model.objects.filter(role="talent"),
@@ -37,6 +38,7 @@ class BookingSerializer(serializers.ModelSerializer):
             "id",
             "client_id",
             "client",
+            "gig",
             "talent_id",
             "talent",
             "event_type",

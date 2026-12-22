@@ -243,6 +243,7 @@ export type BookingOfferItem = {
 export type BookingItem = {
   id: string;
   client_id: string;
+  gig: string | null;
   client: BookingClient;
   talent: BookingTalent;
   event_type: string | null;
@@ -392,6 +393,17 @@ export type PaystackCheckout = {
   provider_reference: string;
   authorization_url: string;
   access_code: string;
+};
+
+export type PaystackMobileMoneyPayment = {
+  payment_id: string;
+  payment_type: "deposit" | "balance" | "full";
+  amount: string;
+  currency_code: string;
+  provider_reference: string;
+  provider: "mtn" | "atl" | "vod";
+  status: string;
+  display_text: string;
 };
 
 export type ConversationParticipant = {

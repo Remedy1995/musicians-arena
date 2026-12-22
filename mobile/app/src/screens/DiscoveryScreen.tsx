@@ -344,6 +344,31 @@ function NotificationInboxScreen({
   onBack: () => void;
   onSelect: (notification: NotificationItem) => void;
 }) {
+  const newNotifications = notifications.filter((notification) => !notification.read_at);
+  const earlierNotifications = notifications.filter((notification) => Boolean(notification.read_at));
+  const renderNotification = (notification: NotificationItem) => (
+    <Pressable
+      key={notification.id}
+      onPress={() => onSelect(notification)}
+      style={({ pressed }) => [styles.notificationPressable, pressed ? styles.notificationPressed : undefined]}
+    >
+      <View style={[styles.notificationRow, !notification.read_at ? styles.notificationUnread : undefined]}>
+        <View style={styles.notificationIcon}>
+          <MaterialCommunityIcons name={getNotificationIcon(notification.type, notification.read_at)} size={19} color={theme.semanticColors.primary} />
+        </View>
+        <View style={styles.notificationCopy}>
+          <View style={styles.notificationTitleRow}>
+            <Text style={styles.notificationTitle} numberOfLines={2}>{notification.title}</Text>
+            {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
+          </View>
+          <Text style={styles.notificationBody}>{notification.body}</Text>
+          <Text style={styles.notificationMeta}>{formatTimeAgo(notification.created_at)}</Text>
+        </View>
+        <MaterialCommunityIcons name="chevron-right" size={18} color={theme.semanticColors.textMuted} />
+      </View>
+    </Pressable>
+  );
+
   return (
     <SafeAreaView edges={["top", "bottom"]} style={styles.notificationScreen}>
       <View style={[styles.modalHeader, styles.notificationHeader]}>
@@ -356,28 +381,46 @@ function NotificationInboxScreen({
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.notificationList}>
-        {notifications.length === 0 ? <Text style={styles.emptyText}>You are all caught up. New activity will appear here.</Text> : null}
-        {notifications.map((notification) => (
-          <Pressable key={notification.id} onPress={() => onSelect(notification)}>
-            <View style={[styles.notificationRow, !notification.read_at ? styles.notificationUnread : undefined]}>
-              <View style={styles.notificationIcon}>
-                <MaterialCommunityIcons name={notification.read_at ? "bell-outline" : "bell-ring-outline"} size={18} color={theme.semanticColors.primary} />
-              </View>
-              <View style={styles.notificationCopy}>
-                <View style={styles.notificationTitleRow}>
-                  <Text style={styles.notificationTitle} numberOfLines={1}>{notification.title}</Text>
-                  {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
-                </View>
-                <Text style={styles.notificationBody}>{notification.body}</Text>
-                <Text style={styles.notificationMeta}>{formatTimeAgo(notification.created_at)}</Text>
-              </View>
-            </View>
-          </Pressable>
-        ))}
+        <View style={styles.notificationSummaryCard}>
+          <View style={styles.notificationSummaryCopy}>
+            <Text style={styles.notificationSummaryTitle}>{unreadCount > 0 ? `${unreadCount} new update${unreadCount === 1 ? "" : "s"}` : "You're all caught up"}</Text>
+            <Text style={styles.notificationSummaryBody}>
+              {unreadCount > 0 ? "Tap an update to open the related booking, gig, or conversation." : "We'll keep your latest activity here."}
+            </Text>
+          </View>
+          <View style={[styles.notificationConnectionPill, connected ? styles.notificationConnectionLive : styles.notificationConnectionOffline]}>
+            <View style={styles.notificationConnectionDot} />
+            <Text style={styles.notificationConnectionLabel}>{connected ? "Live" : "Reconnecting"}</Text>
+          </View>
+        </View>
+        {notifications.length === 0 ? <Text style={styles.emptyText}>No activity yet.</Text> : null}
+        {newNotifications.length > 0 ? (
+          <View style={styles.notificationGroup}>
+            <Text style={styles.notificationSectionTitle}>New</Text>
+            {newNotifications.map(renderNotification)}
+          </View>
+        ) : null}
+        {earlierNotifications.length > 0 ? (
+          <View style={styles.notificationGroup}>
+            <Text style={styles.notificationSectionTitle}>Earlier</Text>
+            {earlierNotifications.map(renderNotification)}
+          </View>
+        ) : null}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+function getNotificationIcon(type: string, readAt: string | null): "bell-outline" | "bell-ring-outline" | "calendar-check-outline" | "account-arrow-right-outline" | "briefcase-check-outline" {
+  if (!readAt) {
+    if (type.includes("booking")) return "calendar-check-outline";
+    if (type.includes("invitation")) return "account-arrow-right-outline";
+    return "bell-ring-outline";
+  }
+  if (type.includes("booking")) return "briefcase-check-outline";
+  if (type.includes("invitation")) return "account-arrow-right-outline";
+  return "bell-outline";
 }
 
 function formatRate(min?: string | null, max?: string | null) {
@@ -1182,12 +1225,79 @@ const styles = StyleSheet.create({
   notificationHeader: {
     paddingHorizontal: theme.layout.screenPadding,
   },
+  notificationSummaryCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: theme.spacing[3],
+    borderRadius: theme.radius.xl,
+    padding: theme.spacing[4],
+    backgroundColor: theme.semanticColors.infoSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.teal[300],
+  },
+  notificationSummaryCopy: {
+    flex: 1,
+    gap: theme.spacing[1],
+  },
+  notificationSummaryTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.md,
+    color: theme.semanticColors.textPrimary,
+  },
+  notificationSummaryBody: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.xs,
+    color: theme.semanticColors.textSecondary,
+  },
+  notificationConnectionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: 5,
+  },
+  notificationConnectionLive: {
+    backgroundColor: theme.semanticColors.surface,
+  },
+  notificationConnectionOffline: {
+    backgroundColor: theme.semanticColors.warningSoft,
+  },
+  notificationConnectionDot: {
+    width: 6,
+    height: 6,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.teal[500],
+  },
+  notificationConnectionLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.primary,
+  },
+  notificationGroup: {
+    gap: theme.spacing[2],
+  },
+  notificationSectionTitle: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.7,
+  },
+  notificationPressable: {
+    borderRadius: theme.radius.xl,
+  },
+  notificationPressed: {
+    opacity: 0.78,
+  },
   notificationRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: theme.spacing[3],
     borderRadius: theme.radius.xl,
-    padding: theme.spacing[2],
+    padding: theme.spacing[3],
     backgroundColor: theme.semanticColors.surface,
     borderWidth: 1,
     borderColor: theme.semanticColors.borderSoft,
@@ -1202,7 +1312,7 @@ const styles = StyleSheet.create({
   },
   notificationCopy: {
     flex: 1,
-    gap: theme.spacing[1],
+    gap: theme.spacing[2],
   },
   notificationTitleRow: {
     flexDirection: "row",

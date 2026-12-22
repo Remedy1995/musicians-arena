@@ -21,12 +21,17 @@ from apps.payments.serializers import (
     RecordPaymentSerializer,
     PaystackCheckoutSerializer,
     PaystackInitializeSerializer,
+    PaystackMobileMoneyChargeSerializer,
+    PaystackMobileMoneyResponseSerializer,
+    PaystackMobileMoneyStatusSerializer,
     PaystackVerifySerializer,
     serialize_booking_payment_summary,
 )
 from apps.payments.services import (
     PaystackError,
     initialize_paystack_payment,
+    initialize_paystack_mobile_money_payment,
+    check_paystack_mobile_money_payment,
     list_paystack_payout_providers,
     process_paystack_webhook,
     retry_recipient_pending_payouts,
@@ -273,6 +278,91 @@ class PaystackInitializeView(APIView):
             "access_code": checkout.get("access_code", ""),
         }
         return Response(PaystackCheckoutSerializer(payload).data, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=["Payments"],
+    summary="Start an in-app Ghana mobile-money payment",
+    request=PaystackMobileMoneyChargeSerializer,
+    responses=PaystackMobileMoneyResponseSerializer,
+)
+class PaystackMobileMoneyChargeView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, booking_id):
+        booking = _get_booking_for_user(request.user, booking_id)
+        if request.user.id != booking.client_id:
+            raise PermissionDenied("Only the booking organizer can pay for this booking.")
+        serializer = PaystackMobileMoneyChargeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            payment, charge = initialize_paystack_mobile_money_payment(
+                booking=booking,
+                payer=request.user,
+                payment_type=serializer.validated_data["payment_type"],
+                provider=serializer.validated_data["provider"],
+                phone=serializer.validated_data["phone"],
+            )
+        except PaystackError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(
+            PaystackMobileMoneyResponseSerializer(
+                {
+                    "payment_id": payment.id,
+                    "payment_type": payment.payment_type,
+                    "amount": payment.amount,
+                    "currency_code": payment.currency_code,
+                    "provider_reference": payment.provider_reference,
+                    "provider": serializer.validated_data["provider"],
+                    "status": charge.get("status") or payment.status,
+                    "display_text": charge.get("display_text") or "",
+                }
+            ).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+@extend_schema(
+    tags=["Payments"],
+    summary="Check an in-app mobile-money payment",
+    request=PaystackMobileMoneyStatusSerializer,
+    responses=PaystackMobileMoneyResponseSerializer,
+)
+class PaystackMobileMoneyStatusView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, booking_id):
+        booking = _get_booking_for_user(request.user, booking_id)
+        serializer = PaystackMobileMoneyStatusSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payment = Payment.objects.filter(
+            booking=booking,
+            provider="paystack",
+            provider_reference=serializer.validated_data["reference"],
+        ).first()
+        if not payment:
+            return Response({"detail": "Payment reference was not found for this booking."}, status=status.HTTP_404_NOT_FOUND)
+        if request.user.id != payment.payer_id:
+            raise PermissionDenied("Only the payment organizer can check this payment.")
+        try:
+            payment, charge = check_paystack_mobile_money_payment(payment=payment)
+        except PaystackError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            PaystackMobileMoneyResponseSerializer(
+                {
+                    "payment_id": payment.id,
+                    "payment_type": payment.payment_type,
+                    "amount": payment.amount,
+                    "currency_code": payment.currency_code,
+                    "provider_reference": payment.provider_reference,
+                    "provider": payment.metadata_json.get("paystack", {}).get("provider", ""),
+                    "status": charge.get("status") or payment.status,
+                    "display_text": charge.get("display_text") or "",
+                }
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 @extend_schema(
