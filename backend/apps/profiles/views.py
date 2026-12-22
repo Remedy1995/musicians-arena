@@ -98,6 +98,7 @@ class TalentProfileDetailView(generics.RetrieveAPIView):
 
 
 class MyProfileView(generics.RetrieveUpdateAPIView):
+    permission_classes = [permissions.IsAuthenticated]
     serializer_class = MeSerializer
 
     def get_object(self):

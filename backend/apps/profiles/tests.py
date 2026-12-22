@@ -19,6 +19,13 @@ class OrganizerProfileUpdateTests(TestCase):
         ClientProfile.objects.create(user=self.user, organization_name="Old name")
         self.client.force_authenticate(self.user)
 
+    def test_profile_endpoint_rejects_unauthenticated_requests(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.get("/api/v1/profiles/me/")
+
+        self.assertEqual(response.status_code, 401)
+
     def test_organizer_profile_details_can_be_edited(self):
         response = self.client.patch(
             "/api/v1/profiles/me/",
