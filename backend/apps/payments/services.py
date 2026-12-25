@@ -246,7 +246,11 @@ def retry_recipient_pending_payouts(*, user):
     ).order_by("created_at")
     for payout in payouts:
         last_error = (payout.metadata_json or {}).get("last_error")
-        if payout.status == Payout.Status.FAILED and last_error != "Talent has not configured an active payout recipient.":
+        retryable_errors = {
+            "Talent has not configured an active payout recipient.",
+            "Payout transfers are not enabled for this environment.",
+        }
+        if payout.status == Payout.Status.FAILED and last_error not in retryable_errors:
             continue
         if payout.status == Payout.Status.FAILED:
             payout.status = Payout.Status.PENDING
@@ -292,7 +296,7 @@ def _paystack_request(method, path, payload=None):
     return response_body.get("data") or {}
 
 
-def payment_target_for_type(*, booking: Booking, payment_type):
+def payment_target_for_type(*, booking: Booking, payment_type, requested_amount=None):
     totals = payment_totals(booking)
     quoted_amount = money(booking.quoted_amount)
     if payment_type == Payment.PaymentType.DEPOSIT:
@@ -312,11 +316,18 @@ def payment_target_for_type(*, booking: Booking, payment_type):
 
     if amount <= 0:
         raise PaystackError("There is no outstanding amount for this payment milestone.")
-    return money(amount)
+    if requested_amount is None:
+        return money(amount)
+    requested_amount = money(requested_amount)
+    if requested_amount <= 0:
+        raise PaystackError("Enter a payment amount greater than zero.")
+    if requested_amount > amount:
+        raise PaystackError("Payment amount cannot exceed the outstanding amount for this milestone.")
+    return requested_amount
 
 
-def initialize_paystack_payment(*, booking: Booking, payer, payment_type):
-    amount = payment_target_for_type(booking=booking, payment_type=payment_type)
+def initialize_paystack_payment(*, booking: Booking, payer, payment_type, amount=None):
+    amount = payment_target_for_type(booking=booking, payment_type=payment_type, requested_amount=amount)
     existing = Payment.objects.filter(
         booking=booking,
         payer=payer,
@@ -390,8 +401,8 @@ def normalize_ghana_mobile_number(phone):
     return normalized
 
 
-def initialize_paystack_mobile_money_payment(*, booking: Booking, payer, payment_type, provider, phone):
-    amount = payment_target_for_type(booking=booking, payment_type=payment_type)
+def initialize_paystack_mobile_money_payment(*, booking: Booking, payer, payment_type, provider, phone, amount=None):
+    amount = payment_target_for_type(booking=booking, payment_type=payment_type, requested_amount=amount)
     normalized_phone = normalize_ghana_mobile_number(phone)
     existing = Payment.objects.filter(
         booking=booking,
@@ -494,6 +505,9 @@ def check_paystack_mobile_money_payment(*, payment: Payment):
 
 
 def finalize_paystack_payment(*, payment: Payment, paystack_data):
+    if payment.status == Payment.Status.SUCCESSFUL and payment.fund_state == Payment.FundState.HELD:
+        return payment
+
     reference = paystack_data.get("reference")
     if reference != payment.provider_reference:
         raise PaystackError("The payment reference does not match this booking.")
@@ -528,7 +542,7 @@ def finalize_paystack_payment(*, payment: Payment, paystack_data):
     payment.provider_fee_amount = money(Decimal(str(paystack_data.get("fees") or 0)) / 100)
     payment.paid_at = timezone.now()
     payment.save(update_fields=["status", "fund_state", "provider_fee_amount", "paid_at", "metadata_json", "updated_at"])
-    refresh_booking_after_payment(booking=payment.booking, changed_by=payment.payer)
+    refresh_booking_after_payment(booking=payment.booking, changed_by=payment.payer, payment=payment)
     return payment
 
 
@@ -556,6 +570,18 @@ def execute_paystack_payout(*, payout_id):
     if payout.status == Payout.Status.PAID:
         return payout
     if not settings.PAYSTACK_TRANSFERS_ENABLED:
+        payout.status = Payout.Status.FAILED
+        payout.metadata_json = {
+            **(payout.metadata_json or {}),
+            "last_error": "Payout transfers are not enabled for this environment.",
+        }
+        payout.save(update_fields=["status", "metadata_json", "updated_at"])
+        successful_collection_payments(payout.booking).filter(
+            fund_state=Payment.FundState.RELEASE_PENDING,
+        ).update(fund_state=Payment.FundState.HELD)
+        from apps.notifications.services import notify_payout_event
+
+        transaction.on_commit(lambda: notify_payout_event(payout=payout, event="failed"))
         return payout
 
     recipient = PayoutRecipient.objects.filter(
@@ -569,10 +595,19 @@ def execute_paystack_payout(*, payout_id):
             "last_error": "Talent has not configured an active payout recipient.",
         }
         payout.save(update_fields=["status", "metadata_json", "updated_at"])
+        successful_collection_payments(payout.booking).filter(
+            fund_state=Payment.FundState.RELEASE_PENDING,
+        ).update(fund_state=Payment.FundState.HELD)
         from apps.notifications.services import notify_payout_event
 
         transaction.on_commit(lambda: notify_payout_event(payout=payout, event="failed"))
         return payout
+
+    # A recipient may be added after the initial completion attempt. Move the
+    # held ledger entries into release_pending only when a transfer can run.
+    successful_collection_payments(payout.booking).filter(
+        fund_state=Payment.FundState.HELD,
+    ).update(fund_state=Payment.FundState.RELEASE_PENDING)
 
     reference = _transfer_reference(payout)
     if payout.status == Payout.Status.PROCESSING and payout.provider_reference:
@@ -810,7 +845,7 @@ def process_paystack_webhook(*, payload):
     return finalize_paystack_payment(payment=payment, paystack_data=data)
 
 
-def refresh_booking_after_payment(*, booking: Booking, changed_by):
+def refresh_booking_after_payment(*, booking: Booking, changed_by, payment=None):
     totals = payment_totals(booking)
 
     if booking.status == Booking.Status.AWAITING_DEPOSIT and totals["deposit_is_paid"]:
@@ -819,12 +854,16 @@ def refresh_booking_after_payment(*, booking: Booking, changed_by):
             to_status=Booking.Status.CONFIRMED,
             changed_by=changed_by,
             reason="Deposit received and funds are held by the platform.",
-            save=False,
+            save=True,
         )
-        booking.save()
 
     if booking.status == Booking.Status.DISPUTED:
         successful_collection_payments(booking).update(fund_state=Payment.FundState.DISPUTED)
+
+    if payment is not None:
+        from apps.notifications.services import notify_payment_received
+
+        transaction.on_commit(lambda: notify_payment_received(payment=payment))
 
     return totals
 
@@ -1007,13 +1046,23 @@ def release_completion_payout(*, booking: Booking):
         trigger_reason=Payout.TriggerReason.COMPLETION_RELEASE,
         metadata={"policy": "completion_after_organizer_confirmation"},
     )
+    if not settings.PAYSTACK_TRANSFERS_ENABLED:
+        payout.status = Payout.Status.FAILED
+        payout.metadata_json = {
+            **(payout.metadata_json or {}),
+            "last_error": "Payout transfers are not enabled for this environment.",
+        }
+        payout.save(update_fields=["status", "metadata_json", "updated_at"])
+        from apps.notifications.services import notify_payout_event
+
+        transaction.on_commit(lambda: notify_payout_event(payout=payout, event="failed"))
+        return payout
     successful_collection_payments(booking).filter(
         fund_state__in=[Payment.FundState.HELD, Payment.FundState.DISPUTED]
     ).update(fund_state=Payment.FundState.RELEASE_PENDING)
-    if settings.PAYSTACK_TRANSFERS_ENABLED:
-        from apps.payments.tasks import execute_payout_task
+    from apps.payments.tasks import execute_payout_task
 
-        transaction.on_commit(lambda: execute_payout_task.delay(str(payout.id)))
+    transaction.on_commit(lambda: execute_payout_task.delay(str(payout.id)))
     return payout
 
 
@@ -1094,6 +1143,8 @@ def funds_state_for_booking(booking: Booking):
         return "compensation_pending"
     if booking.payouts.filter(status=Payout.Status.PAID).exists():
         return "payout_paid"
+    if booking.payouts.filter(status=Payout.Status.FAILED).exists():
+        return "payout_failed"
     if booking.payouts.filter(status__in=[Payout.Status.PENDING, Payout.Status.PROCESSING]).exists():
         return "payout_pending"
     if booking.status == Booking.Status.COMPLETED and totals["is_fully_funded"]:
@@ -1109,6 +1160,8 @@ def next_step_for_booking(booking: Booking, *, user):
     totals = payment_totals(booking)
     if booking.payment_policy_json.get("settlement_requires_manual_allocation"):
         return "Support must allocate the refund and compensation before funds can move."
+    if booking.payouts.filter(status=Payout.Status.FAILED).exists():
+        return "The talent payout needs attention. Configure a valid payout recipient or contact support so the transfer can be retried."
     if booking.status == Booking.Status.AWAITING_DEPOSIT:
         return "Organizer should pay the deposit. The payment service will secure the funds until the booking progresses."
     if booking.status in {Booking.Status.CONFIRMED, Booking.Status.IN_PROGRESS} and not totals["is_fully_funded"]:

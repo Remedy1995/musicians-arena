@@ -23,6 +23,7 @@ from apps.payments.services import (
     initialize_paystack_payment,
     initialize_paystack_mobile_money_payment,
     check_paystack_mobile_money_payment,
+    payment_target_for_type,
     execute_paystack_payout,
     execute_paystack_refund,
     _paystack_request,
@@ -206,7 +207,42 @@ class BookingPaymentPolicyTests(TestCase):
         self.assertFalse(booking.payouts.exists())
         self.assertEqual(payment_totals(booking)["held_amount"], Decimal("40.00"))
 
-    def test_completion_creates_pending_payout_only_after_full_funding(self):
+    def test_part_payment_is_allowed_and_keeps_deposit_open(self):
+        booking = self.make_booking()
+        payment = create_successful_held_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.DEPOSIT,
+            amount=Decimal("20.00"),
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            refresh_booking_after_payment(booking=booking, changed_by=self.client_user, payment=payment)
+
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.AWAITING_DEPOSIT)
+        self.assertEqual(payment_totals(booking)["deposit_paid"], Decimal("20.00"))
+        self.assertEqual(payment_totals(booking)["outstanding_amount"], Decimal("80.00"))
+
+    def test_gateway_payment_amount_cannot_exceed_milestone_outstanding(self):
+        booking = self.make_booking()
+
+        self.assertEqual(
+            payment_target_for_type(
+                booking=booking,
+                payment_type=Payment.PaymentType.DEPOSIT,
+                requested_amount=Decimal("20.00"),
+            ),
+            Decimal("20.00"),
+        )
+        with self.assertRaisesMessage(PaystackError, "Payment amount cannot exceed the outstanding amount"):
+            payment_target_for_type(
+                booking=booking,
+                payment_type=Payment.PaymentType.DEPOSIT,
+                requested_amount=Decimal("40.01"),
+            )
+
+    def test_completion_keeps_funds_held_when_transfers_are_disabled(self):
         booking = self.make_booking()
         create_successful_held_payment(
             booking=booking,
@@ -230,15 +266,56 @@ class BookingPaymentPolicyTests(TestCase):
         payout = release_completion_payout(booking=booking)
 
         self.assertIsNotNone(payout)
-        self.assertEqual(payout.status, Payout.Status.PENDING)
+        self.assertEqual(payout.status, Payout.Status.FAILED)
+        self.assertEqual(
+            payout.metadata_json["last_error"],
+            "Payout transfers are not enabled for this environment.",
+        )
         self.assertEqual(payout.gross_amount, Decimal("100.00"))
         self.assertEqual(payout.commission_amount, Decimal("10.00"))
         self.assertEqual(payout.net_amount, Decimal("90.00"))
         self.assertFalse(booking.payments.filter(fund_state=Payment.FundState.RELEASED).exists())
         self.assertEqual(
-            booking.payments.filter(fund_state=Payment.FundState.RELEASE_PENDING).count(),
+            booking.payments.filter(fund_state=Payment.FundState.HELD).count(),
             2,
         )
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.services._paystack_request")
+    def test_missing_recipient_restores_held_funds_after_completion(self, paystack_request):
+        booking = self.make_booking()
+        for payment_type, amount in [
+            (Payment.PaymentType.DEPOSIT, Decimal("40.00")),
+            (Payment.PaymentType.BALANCE, Decimal("60.00")),
+        ]:
+            create_successful_held_payment(
+                booking=booking,
+                payer=self.client_user,
+                payment_type=payment_type,
+                amount=amount,
+                provider="paystack",
+                provider_reference=f"payment-{payment_type}",
+            )
+        booking.transition_status(
+            to_status=Booking.Status.COMPLETED,
+            changed_by=self.client_user,
+            reason="Organizer confirmed completion.",
+        )
+        payout = release_completion_payout(booking=booking)
+
+        execute_paystack_payout(payout_id=payout.id)
+
+        payout.refresh_from_db()
+        self.assertEqual(payout.status, Payout.Status.FAILED)
+        self.assertEqual(
+            payout.metadata_json["last_error"],
+            "Talent has not configured an active payout recipient.",
+        )
+        self.assertEqual(
+            booking.payments.filter(fund_state=Payment.FundState.HELD).count(),
+            2,
+        )
+        self.assertFalse(paystack_request.called)
 
     @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
     @patch("apps.payments.tasks.execute_payout_task.delay")
@@ -253,6 +330,28 @@ class BookingPaymentPolicyTests(TestCase):
             status=Payout.Status.FAILED,
             payout_method=Payout.PayoutMethod.MOBILE_MONEY,
             metadata_json={"last_error": "Talent has not configured an active payout recipient."},
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            retry_recipient_pending_payouts(user=self.talent_user)
+
+        payout.refresh_from_db()
+        self.assertEqual(payout.status, Payout.Status.PENDING)
+        enqueue_payout.assert_called_once_with(str(payout.id))
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.tasks.execute_payout_task.delay")
+    def test_enabling_transfers_retries_a_configuration_blocked_payout(self, enqueue_payout):
+        booking = self.make_booking()
+        payout = Payout.objects.create(
+            booking=booking,
+            payee=self.talent_user,
+            gross_amount=Decimal("100.00"),
+            commission_amount=Decimal("10.00"),
+            net_amount=Decimal("90.00"),
+            status=Payout.Status.FAILED,
+            payout_method=Payout.PayoutMethod.MOBILE_MONEY,
+            metadata_json={"last_error": "Payout transfers are not enabled for this environment."},
         )
 
         with self.captureOnCommitCallbacks(execute=True):

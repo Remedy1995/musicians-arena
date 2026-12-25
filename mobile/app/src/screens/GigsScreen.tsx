@@ -242,6 +242,7 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
   }, [gigDetail]);
   const activeTabInterests = groupedInterests[activeApplicantTab];
   const hasAcceptedInvitation = Boolean(gigDetail?.interests.some((interest) => interest.status === "invite_accepted"));
+  const gigInvitationLocked = gigDetail?.is_available === false;
 
   return (
     <Screen>
@@ -820,10 +821,14 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                       </View>
                       <Text style={styles.interestNote}>{interest.note || "No note provided."}</Text>
                       {interest.status === "interested" || interest.status === "shortlisted" ? (
-                        hasAcceptedInvitation ? (
+                        hasAcceptedInvitation || gigInvitationLocked ? (
                           <View style={styles.decisionLockedCard}>
-                            <Text style={styles.decisionLockedTitle}>Gig reserved</Text>
-                            <Text style={styles.decisionLockedBody}>Another talent accepted this invitation. This applicant cannot be invited to the gig.</Text>
+                            <Text style={styles.decisionLockedTitle}>{hasAcceptedInvitation ? "Gig reserved" : "Gig unavailable"}</Text>
+                            <Text style={styles.decisionLockedBody}>
+                              {hasAcceptedInvitation
+                                ? "Another talent accepted this invitation. This applicant cannot be invited to the gig."
+                                : "This gig is already in a booking and cannot accept new invitations."}
+                            </Text>
                           </View>
                         ) : (
                         <View style={styles.decisionRow}>

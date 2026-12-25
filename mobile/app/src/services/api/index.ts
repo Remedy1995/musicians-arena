@@ -48,6 +48,14 @@ type CreateGigPayload = {
   required_category_ids: string[];
 };
 
+export type GigListQuery = {
+  search?: string;
+  eventType?: string;
+  requiredCategory?: string;
+  city?: string;
+  region?: string;
+};
+
 export const api = {
   register: (payload: {
     username: string;
@@ -133,7 +141,16 @@ export const api = {
     apiRequest<TalentMediaItem>(`/profiles/talent/me/media/${mediaId}/`, { method: "PATCH", token, body: payload, isMultipart: true }),
   deleteTalentMedia: (token: string, mediaId: string) =>
     apiRequest<void>(`/profiles/talent/me/media/${mediaId}/`, { method: "DELETE", token }),
-  gigsPage: (token: string, page = 1) => apiRequest<PageResponse<GigListItem>>(`/gigs/?page=${page}`, { token }),
+  gigsPage: (token: string, page = 1, filters: GigListQuery = {}) => {
+    const params = new URLSearchParams();
+    params.set("page", String(page));
+    if (filters.search?.trim()) params.set("search", filters.search.trim());
+    if (filters.eventType) params.set("event_type", filters.eventType);
+    if (filters.requiredCategory) params.set("required_category", filters.requiredCategory);
+    if (filters.city?.trim()) params.set("city", filters.city.trim());
+    if (filters.region?.trim()) params.set("region", filters.region.trim());
+    return apiRequest<PageResponse<GigListItem>>(`/gigs/?${params.toString()}`, { token });
+  },
   myGigsPage: (token: string, page = 1) => apiRequest<PageResponse<GigListItem>>(`/gigs/mine/?page=${page}`, { token }),
   gigs: async (token: string) => {
     const response = await api.gigsPage(token);
@@ -168,16 +185,16 @@ export const api = {
       provider_reference?: string;
     },
   ) => apiRequest(`/payments/bookings/${bookingId}/pay/`, { method: "POST", token, body: payload }),
-  initializePaystackPayment: (token: string, bookingId: string, paymentType: "deposit" | "balance" | "full") =>
+  initializePaystackPayment: (token: string, bookingId: string, paymentType: "deposit" | "balance" | "full", amount?: string) =>
     apiRequest<PaystackCheckout>(`/payments/bookings/${bookingId}/paystack/initialize/`, {
       method: "POST",
       token,
-      body: { payment_type: paymentType },
+      body: { payment_type: paymentType, ...(amount ? { amount } : {}) },
     }),
   initializePaystackMobileMoneyPayment: (
     token: string,
     bookingId: string,
-    payload: { payment_type: "deposit" | "balance" | "full"; provider: "mtn" | "atl" | "vod"; phone: string },
+    payload: { payment_type: "deposit" | "balance" | "full"; provider: "mtn" | "atl" | "vod"; phone: string; amount?: string },
   ) => apiRequest<PaystackMobileMoneyPayment>(`/payments/bookings/${bookingId}/charge/`, { method: "POST", token, body: payload }),
   checkPaystackMobileMoneyPayment: (token: string, bookingId: string, reference: string) =>
     apiRequest<PaystackMobileMoneyPayment>(`/payments/bookings/${bookingId}/charge/status/`, {

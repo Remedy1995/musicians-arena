@@ -1,12 +1,13 @@
 import { LinearGradient } from "expo-linear-gradient";
+import { ResizeMode, Video } from "expo-av";
 import { useEffect, useRef, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
-import { GigListItem, NotificationItem, TalentDetailItem, TalentListItem, UserSummary } from "../services/api/types";
+import { GigListItem, NotificationItem, TalentDetailItem, TalentListItem, TalentMediaItem, UserSummary } from "../services/api/types";
 import { api } from "../services/api";
 import { ApiError } from "../services/api/client";
 import { GigCard } from "../components/GigCard";
@@ -39,6 +40,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
   const [notificationError, setNotificationError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [activeCategoryId, setActiveCategoryId] = useState("");
+  const [activeGigFilterKey, setActiveGigFilterKey] = useState("");
   const [talentResults, setTalentResults] = useState<TalentListItem[]>([]);
   const [talentSearchLoading, setTalentSearchLoading] = useState(false);
   const [talentSearchError, setTalentSearchError] = useState<string | null>(null);
@@ -47,6 +49,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
   const [talentDetailLoading, setTalentDetailLoading] = useState(false);
   const [talentDetailError, setTalentDetailError] = useState<string | null>(null);
   const talentSearchRequest = useRef(0);
+  const gigQueryWasActive = useRef(false);
 
   async function openTalentDetail(talent: TalentListItem) {
     setSelectedTalentSummary(talent);
@@ -112,6 +115,33 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
   }, [activeCategoryId, role, search]);
 
   useEffect(() => {
+    if (role !== "talent") return;
+
+    const hasQuery = Boolean(search.trim() || activeGigFilterKey);
+    if (!hasQuery) {
+      if (gigQueryWasActive.current) {
+        gigQueryWasActive.current = false;
+        void marketplace.searchGigs({});
+      }
+      return;
+    }
+
+    gigQueryWasActive.current = true;
+    const timeout = setTimeout(() => {
+      const query = search.trim();
+      if (activeGigFilterKey.startsWith("event:")) {
+        void marketplace.searchGigs({ search: query, eventType: activeGigFilterKey.slice("event:".length) });
+      } else if (activeGigFilterKey.startsWith("category:")) {
+        void marketplace.searchGigs({ search: query, requiredCategory: activeGigFilterKey.slice("category:".length) });
+      } else {
+        void marketplace.searchGigs({ search: query });
+      }
+    }, 300);
+
+    return () => clearTimeout(timeout);
+  }, [activeGigFilterKey, marketplace.searchGigs, role, search]);
+
+  useEffect(() => {
     onStackedDetailChange?.(inboxOpen || Boolean(selectedTalent || talentDetailLoading || talentDetailError));
     return () => onStackedDetailChange?.(false);
   }, [inboxOpen, onStackedDetailChange, selectedTalent, talentDetailError, talentDetailLoading]);
@@ -120,22 +150,19 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
   // A talent can browse and interact with peers, but should never see their own
   // profile presented as a recommendation or benchmark.
   const visibleTalents = filteredTalents.filter((talent) => role !== "talent" || talent.user_id !== currentUser.id);
-  const filteredGigs = marketplace.gigs.filter((gig) => {
-    if (role !== "talent") return false;
-    const matchesSearch = [gig.title, gig.description, gig.city, gig.region, gig.event_type_name]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase()
-      .includes(search.toLowerCase());
-    return matchesSearch;
-  });
   const hasTalentQuery = role === "client" && Boolean(search.trim() || activeCategoryId);
+  const hasGigQuery = role === "talent" && Boolean(search.trim() || activeGigFilterKey);
   const talents = hasTalentQuery ? visibleTalents : visibleTalents.slice(0, 5);
   const skillFilterOptions = [
     { key: "", label: "All skills" },
     ...marketplace.categories.map((category) => ({ key: category.id, label: category.name })),
   ];
-  const gigs = filteredGigs.slice(0, 4);
+  const gigFilterOptions = [
+    { key: "", label: "All opportunities" },
+    ...marketplace.categories.map((category) => ({ key: `category:${category.id}`, label: category.name })),
+    ...marketplace.eventTypes.map((eventType) => ({ key: `event:${eventType.id}`, label: eventType.name })),
+  ];
+  const gigs = hasGigQuery ? marketplace.gigs : marketplace.gigs.slice(0, 3);
   const roleSummary =
     role === "client"
       ? {
@@ -168,6 +195,46 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
           ],
           heroCta: "Manage portfolio",
         };
+
+  const searchPanel = (
+    <View style={styles.searchCard}>
+      <Text style={styles.searchTitle}>{roleSummary.searchTitle}</Text>
+      <TextInput
+        placeholder={roleSummary.searchPlaceholder}
+        placeholderTextColor={theme.semanticColors.textMuted}
+        style={styles.searchInput}
+        value={search}
+        onChangeText={setSearch}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+      />
+      {role === "talent" ? (
+        <FilterDropdown
+          options={gigFilterOptions}
+          visibleOptions={gigFilterOptions.slice(1, 3)}
+          selectedKey={activeGigFilterKey}
+          onChange={setActiveGigFilterKey}
+          headerLabel="Filter opportunities"
+          menuTitle="All opportunities"
+          countLabel={`${marketplace.gigsCount} shown`}
+        />
+      ) : null}
+      {role === "client" && talentSearchLoading ? <Text style={styles.searchStatus}>Searching the talent directory...</Text> : null}
+      {role === "client" && talentSearchError ? <Text style={styles.errorText}>{talentSearchError}</Text> : null}
+      {role === "talent" && marketplace.gigSearchLoading ? <Text style={styles.searchStatus}>Searching opportunities...</Text> : null}
+      {role === "talent" && marketplace.gigSearchError ? <Text style={styles.errorText}>{marketplace.gigSearchError}</Text> : null}
+    </View>
+  );
+
+  function openAllGigs() {
+    const shouldResetResults = hasGigQuery || gigQueryWasActive.current;
+    gigQueryWasActive.current = false;
+    setSearch("");
+    setActiveGigFilterKey("");
+    if (shouldResetResults) void marketplace.searchGigs({});
+    onNavigateTab("gigs");
+  }
 
   if (inboxOpen) {
     return (
@@ -238,17 +305,11 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
         />
       </LinearGradient>
 
-      <View style={styles.searchCard}>
-        <Text style={styles.searchTitle}>{roleSummary.searchTitle}</Text>
-        <TextInput
-          placeholder={roleSummary.searchPlaceholder}
-          placeholderTextColor={theme.semanticColors.textMuted}
-          style={styles.searchInput}
-          value={search}
-          onChangeText={setSearch}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
+      {role === "client" ? searchPanel : null}
+
+      <View style={styles.section}>
+        <SectionHeader
+          title={role === "client" && hasTalentQuery ? "Talent search results" : roleSummary.featuredTitle}
         />
         {role === "client" ? (
           <FilterDropdown
@@ -261,14 +322,6 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
             countLabel={`${talents.length} shown`}
           />
         ) : null}
-        {role === "client" && talentSearchLoading ? <Text style={styles.searchStatus}>Searching the talent directory...</Text> : null}
-        {role === "client" && talentSearchError ? <Text style={styles.errorText}>{talentSearchError}</Text> : null}
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeader
-          title={role === "client" && (search.trim() || activeCategoryId) ? "Talent search results" : roleSummary.featuredTitle}
-        />
         {talents.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
             {talents.map((talent) => (
@@ -306,7 +359,8 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
 
       {role === "talent" ? (
         <View style={styles.section}>
-          <SectionHeader title={roleSummary.gigsTitle} />
+          <SectionHeader title={roleSummary.gigsTitle} action="View all" onActionPress={openAllGigs} />
+          {searchPanel}
           <View style={styles.gigList}>
             {gigs.map((gig) => (
               <Pressable key={gig.id} onPress={() => onOpenGig?.(gig.id)}>
@@ -321,6 +375,18 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
                 />
               </Pressable>
             ))}
+            {!gigs.length ? (
+              <Text style={styles.emptyText}>
+                {hasGigQuery ? "No opportunities match these filters yet." : "No open opportunities are available yet."}
+              </Text>
+            ) : null}
+            {hasGigQuery && marketplace.gigsNextPage ? (
+              <SecondaryButton
+                label={marketplace.loadingMoreGigs ? "Loading opportunities..." : "Load more opportunities"}
+                disabled={marketplace.loadingMoreGigs}
+                onPress={() => void marketplace.loadMoreGigs()}
+              />
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -358,10 +424,10 @@ function NotificationInboxScreen({
         </View>
         <View style={styles.notificationCopy}>
           <View style={styles.notificationTitleRow}>
-            <Text style={styles.notificationTitle} numberOfLines={2}>{notification.title}</Text>
+            <Text style={styles.notificationTitle} numberOfLines={1}>{notification.title}</Text>
             {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
           </View>
-          <Text style={styles.notificationBody}>{notification.body}</Text>
+          <Text style={styles.notificationBody} numberOfLines={2}>{notification.body}</Text>
           <Text style={styles.notificationMeta}>{formatTimeAgo(notification.created_at)}</Text>
         </View>
         <MaterialCommunityIcons name="chevron-right" size={18} color={theme.semanticColors.textMuted} />
@@ -474,11 +540,21 @@ function TalentDetailScreen({
   const [invitationStatuses, setInvitationStatuses] = useState<Record<string, string>>({});
   const [invitationStatusLoading, setInvitationStatusLoading] = useState(false);
   const [portfolioOpen, setPortfolioOpen] = useState(false);
+  const [selectedPortfolioMedia, setSelectedPortfolioMedia] = useState<TalentMediaItem | null>(null);
   const availableGigIds = availableGigs.map((gig) => gig.id).join(",");
   const lockedInvitationStatuses = ["invited", "invite_accepted"];
-  const inviteableGigs = availableGigs.filter((gig) => !lockedInvitationStatuses.includes(invitationStatuses[gig.id] || ""));
+  const inviteableGigs = availableGigs.filter(
+    (gig) => gig.is_available !== false && !lockedInvitationStatuses.includes(invitationStatuses[gig.id] || ""),
+  );
+  const selectedGigUnavailable = Boolean(
+    selectedGigId && availableGigs.some((gig) => gig.id === selectedGigId && gig.is_available === false),
+  );
   const pendingInvitationCount = Object.values(invitationStatuses).filter((status) => status === "invited").length;
   const acceptedInvitationCount = Object.values(invitationStatuses).filter((status) => status === "invite_accepted").length;
+
+  if (selectedPortfolioMedia) {
+    return <TalentPortfolioMediaScreen media={selectedPortfolioMedia} onBack={() => setSelectedPortfolioMedia(null)} />;
+  }
 
   useEffect(() => {
     if (role !== "client" || !talent?.user_id || !availableGigs.length) {
@@ -555,7 +631,8 @@ function TalentDetailScreen({
               {availableGigs.map((gig) => {
                 const selected = selectedGigId === gig.id;
                 const invitationStatus = invitationStatuses[gig.id];
-                const invitationLocked = lockedInvitationStatuses.includes(invitationStatus || "");
+                const gigUnavailable = gig.is_available === false;
+                const invitationLocked = gigUnavailable || lockedInvitationStatuses.includes(invitationStatus || "");
                 return (
                   <Pressable
                     key={gig.id}
@@ -565,7 +642,11 @@ function TalentDetailScreen({
                     <View style={styles.inviteGigCopy}>
                       <Text style={styles.inviteGigTitle}>{gig.title}</Text>
                       <Text style={styles.inviteGigMeta}>{gig.event_date} • {[gig.city, gig.region].filter(Boolean).join(", ")}</Text>
-                      {invitationStatus ? <Text style={styles.invitationStatusText}>{invitationStatusLabel(invitationStatus)}</Text> : null}
+                      {gigUnavailable ? (
+                        <Text style={styles.invitationStatusText}>{gig.availability_label || "Unavailable for new invitations"}</Text>
+                      ) : invitationStatus ? (
+                        <Text style={styles.invitationStatusText}>{invitationStatusLabel(invitationStatus)}</Text>
+                      ) : null}
                     </View>
                     <MaterialCommunityIcons
                       name={invitationLocked ? "lock-check-outline" : selected ? "check-circle" : "circle-outline"}
@@ -588,7 +669,14 @@ function TalentDetailScreen({
             {inviteError ? <Text style={styles.errorText}>{inviteError}</Text> : null}
             <PrimaryButton
               label={inviteSubmitting ? "Sending invitation..." : "Send invitation"}
-              disabled={inviteSubmitting || invitationStatusLoading || !selectedGigId || !talent || lockedInvitationStatuses.includes(selectedGigId ? invitationStatuses[selectedGigId] || "" : "")}
+              disabled={
+                inviteSubmitting
+                || invitationStatusLoading
+                || !selectedGigId
+                || !talent
+                || selectedGigUnavailable
+                || lockedInvitationStatuses.includes(selectedGigId ? invitationStatuses[selectedGigId] || "" : "")
+              }
               onPress={() => {
                 if (!selectedGigId || !talent) return;
                 void (async () => {
@@ -699,7 +787,13 @@ function TalentDetailScreen({
                 }}
                 disabled={inviteableGigs.length === 0 || invitationStatusLoading}
               />
-              {inviteableGigs.length === 0 ? <Text style={styles.detailMeta}>All of your open gigs already have an invitation decision for this talent.</Text> : null}
+              {inviteableGigs.length === 0 ? (
+                <Text style={styles.detailMeta}>
+                  {availableGigs.length
+                    ? "No open gigs are currently available for a new invitation. Gigs in booking or with an existing invitation are locked."
+                    : "Create an open opportunity gig before inviting this talent."}
+                </Text>
+              ) : null}
             </View>
           ) : null}
 
@@ -747,10 +841,7 @@ function TalentDetailScreen({
                   {talent.media.map((media) => (
                     <Pressable
                       key={media.id}
-                      onPress={() => {
-                        const url = media.file_url || media.storage_url;
-                        if (url) void Linking.openURL(url);
-                      }}
+                      onPress={() => setSelectedPortfolioMedia(media)}
                       style={styles.mediaRow}
                     >
                       <View style={styles.mediaIcon}>
@@ -764,7 +855,7 @@ function TalentDetailScreen({
                         <Text style={styles.mediaTitle} numberOfLines={1}>{media.title || `${media.media_type} sample`}</Text>
                         <Text style={styles.detailMeta}>{media.processing_status === "ready" ? "Ready to view" : "Processing"}</Text>
                       </View>
-                      <MaterialCommunityIcons name="open-in-new" size={18} color={theme.semanticColors.textMuted} />
+                      <MaterialCommunityIcons name="chevron-right" size={20} color={theme.semanticColors.textMuted} />
                     </Pressable>
                   ))}
                 </View>
@@ -797,6 +888,75 @@ function formatBudget(currencyCode: string, min?: string | null, max?: string | 
     return `Up to ${currencyCode} ${Number(max).toLocaleString()}`;
   }
   return "Budget open";
+}
+
+function TalentPortfolioMediaScreen({ media, onBack }: { media: TalentMediaItem; onBack: () => void }) {
+  const mediaUrl = media.file_url || media.storage_url;
+  const mediaReady = media.processing_status === "ready" && Boolean(mediaUrl);
+
+  return (
+    <Screen>
+      <View style={styles.portfolioMediaScreen}>
+        <View style={styles.portfolioMediaHeader}>
+          <Pressable onPress={onBack} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to talent portfolio">
+            <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
+          </Pressable>
+          <View style={styles.portfolioMediaHeaderCopy}>
+            <Text style={styles.portfolioMediaEyebrow}>Talent portfolio</Text>
+            <Text style={styles.portfolioMediaHeaderTitle}>In-app preview</Text>
+          </View>
+        </View>
+        <ScrollView contentContainerStyle={styles.portfolioMediaContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.portfolioMediaFrame}>
+            {mediaReady && media.media_type === "image" ? (
+              <Image source={{ uri: mediaUrl }} style={styles.portfolioMediaImage} resizeMode="contain" />
+            ) : mediaReady && (media.media_type === "video" || media.media_type === "audio") ? (
+              <Video
+                source={{ uri: mediaUrl }}
+                style={styles.portfolioMediaPlayer}
+                useNativeControls
+                resizeMode={ResizeMode.CONTAIN}
+                shouldPlay={false}
+              />
+            ) : (
+              <View style={styles.portfolioMediaUnavailable}>
+                <MaterialCommunityIcons
+                  name={media.media_type === "video" ? "play-circle-outline" : media.media_type === "audio" ? "waveform" : "image-outline"}
+                  size={54}
+                  color={theme.semanticColors.textOnDark}
+                />
+                <Text style={styles.portfolioMediaUnavailableLabel}>
+                  {media.processing_status === "pending" ? "This sample is still processing." : "This sample is not ready for preview."}
+                </Text>
+              </View>
+            )}
+          </View>
+          <View style={styles.portfolioMediaInfoCard}>
+            <View style={styles.portfolioMediaTypePill}>
+              <Text style={styles.portfolioMediaTypeLabel}>{media.media_type.toUpperCase()}</Text>
+            </View>
+            <Text style={styles.portfolioMediaTitle}>{media.title || "Portfolio sample"}</Text>
+            <Text style={styles.portfolioMediaDescription}>{media.description || "No description added for this sample."}</Text>
+            <Text style={styles.portfolioMediaStatus}>{media.processing_status === "ready" ? "Ready to view in the app" : formatPortfolioStatus(media.processing_status)}</Text>
+            {mediaUrl ? (
+              <Text style={styles.portfolioMediaSourceNote}>
+                Uploaded media stays inside the app. Hosted webpage links may still open externally.
+              </Text>
+            ) : null}
+            {mediaUrl && !mediaReady ? (
+              <SecondaryButton label="Open source link" onPress={() => void Linking.openURL(mediaUrl)} />
+            ) : null}
+          </View>
+        </ScrollView>
+      </View>
+    </Screen>
+  );
+}
+
+function formatPortfolioStatus(value: TalentMediaItem["processing_status"]) {
+  if (value === "ready") return "Ready to view";
+  if (value === "pending") return "Processing";
+  return "Preview unavailable";
 }
 
 function formatEventMoment(date: string, startTime?: string | null) {
@@ -1214,7 +1374,7 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.textSecondary,
   },
   notificationList: {
-    gap: theme.spacing[1],
+    gap: theme.spacing[2],
     padding: theme.layout.screenPadding,
     paddingBottom: theme.spacing[6],
   },
@@ -1231,7 +1391,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: theme.spacing[3],
     borderRadius: theme.radius.xl,
-    padding: theme.spacing[4],
+    padding: theme.spacing[3],
     backgroundColor: theme.semanticColors.infoSoft,
     borderWidth: 1,
     borderColor: theme.colors.teal[300],
@@ -1277,7 +1437,7 @@ const styles = StyleSheet.create({
     color: theme.semanticColors.primary,
   },
   notificationGroup: {
-    gap: theme.spacing[2],
+    gap: theme.spacing[1],
   },
   notificationSectionTitle: {
     fontFamily: theme.typography.fontFamily.bodySemibold,
@@ -1295,24 +1455,25 @@ const styles = StyleSheet.create({
   notificationRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: theme.spacing[3],
-    borderRadius: theme.radius.xl,
-    padding: theme.spacing[3],
+    gap: theme.spacing[2],
+    borderRadius: theme.radius.lg,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: 10,
     backgroundColor: theme.semanticColors.surface,
     borderWidth: 1,
     borderColor: theme.semanticColors.borderSoft,
   },
   notificationIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: theme.radius.md,
+    width: 30,
+    height: 30,
+    borderRadius: theme.radius.pill,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: theme.semanticColors.infoSoft,
   },
   notificationCopy: {
     flex: 1,
-    gap: theme.spacing[2],
+    gap: 2,
   },
   notificationTitleRow: {
     flexDirection: "row",
@@ -1320,8 +1481,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing[2],
   },
   notificationUnreadDot: {
-    width: 7,
-    height: 7,
+    width: 6,
+    height: 6,
     borderRadius: theme.radius.pill,
     backgroundColor: theme.semanticColors.primary,
   },
@@ -1331,18 +1492,20 @@ const styles = StyleSheet.create({
   },
   notificationTitle: {
     fontFamily: theme.typography.fontFamily.bodySemibold,
-    fontSize: theme.typography.size.md,
+    fontSize: theme.typography.size.sm,
+    lineHeight: 18,
     color: theme.semanticColors.textPrimary,
   },
   notificationBody: {
     fontFamily: theme.typography.fontFamily.body,
     fontSize: theme.typography.size.sm,
-    lineHeight: theme.typography.lineHeight.sm,
+    lineHeight: 18,
     color: theme.semanticColors.textSecondary,
   },
   notificationMeta: {
     fontFamily: theme.typography.fontFamily.body,
-    fontSize: theme.typography.size.xs,
+    fontSize: 11,
+    lineHeight: 14,
     color: theme.semanticColors.textMuted,
   },
   invitationSentCard: {
@@ -1391,5 +1554,112 @@ const styles = StyleSheet.create({
     fontFamily: theme.typography.fontFamily.bodySemibold,
     fontSize: theme.typography.size.sm,
     color: theme.semanticColors.textPrimary,
+  },
+  portfolioMediaScreen: {
+    flex: 1,
+    gap: theme.spacing[4],
+  },
+  portfolioMediaHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[3],
+    paddingBottom: theme.spacing[3],
+    borderBottomWidth: 1,
+    borderBottomColor: theme.semanticColors.borderSoft,
+  },
+  portfolioMediaHeaderCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  portfolioMediaEyebrow: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.primary,
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+  },
+  portfolioMediaHeaderTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.lg,
+    color: theme.semanticColors.textPrimary,
+  },
+  portfolioMediaContent: {
+    gap: theme.spacing[4],
+    paddingBottom: theme.spacing[8],
+  },
+  portfolioMediaFrame: {
+    minHeight: 260,
+    borderRadius: theme.radius.xl,
+    overflow: "hidden",
+    backgroundColor: theme.colors.ink[950],
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  portfolioMediaImage: {
+    width: "100%",
+    height: 360,
+  },
+  portfolioMediaPlayer: {
+    width: "100%",
+    height: 300,
+  },
+  portfolioMediaUnavailable: {
+    minHeight: 260,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.spacing[3],
+    padding: theme.spacing[5],
+  },
+  portfolioMediaUnavailableLabel: {
+    fontFamily: theme.typography.fontFamily.bodyMedium,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textOnDark,
+    textAlign: "center",
+  },
+  portfolioMediaInfoCard: {
+    gap: theme.spacing[3],
+    padding: theme.spacing[4],
+    borderRadius: theme.radius.xl,
+    backgroundColor: theme.semanticColors.surface,
+    borderWidth: 1,
+    borderColor: theme.semanticColors.borderSoft,
+  },
+  portfolioMediaTypePill: {
+    alignSelf: "flex-start",
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[1],
+    backgroundColor: theme.semanticColors.infoSoft,
+  },
+  portfolioMediaTypeLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.xs,
+    color: theme.semanticColors.primary,
+    letterSpacing: 0.8,
+  },
+  portfolioMediaTitle: {
+    fontFamily: theme.typography.fontFamily.displayMedium,
+    fontSize: theme.typography.size.lg,
+    color: theme.semanticColors.textPrimary,
+  },
+  portfolioMediaDescription: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.sm,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.semanticColors.textSecondary,
+  },
+  portfolioMediaStatus: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.primary,
+  },
+  portfolioMediaSourceNote: {
+    fontFamily: theme.typography.fontFamily.body,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.semanticColors.textMuted,
   },
 });

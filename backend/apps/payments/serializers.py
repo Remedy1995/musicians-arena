@@ -144,6 +144,7 @@ class PaystackInitializeSerializer(serializers.Serializer):
             Payment.PaymentType.FULL,
         ]
     )
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.01"), required=False)
 
 
 class PaystackVerifySerializer(serializers.Serializer):
@@ -166,6 +167,7 @@ class PaystackMobileMoneyChargeSerializer(serializers.Serializer):
         ]
     )
     phone = serializers.CharField(max_length=20, min_length=9)
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.01"), required=False)
 
 
 class PaystackMobileMoneyStatusSerializer(serializers.Serializer):
@@ -288,7 +290,7 @@ class RecordPaymentSerializer(serializers.Serializer):
             provider_reference=self.validated_data.get("provider_reference", ""),
         )
 
-        refresh_booking_after_payment(booking=booking, changed_by=payer)
+        refresh_booking_after_payment(booking=booking, changed_by=payer, payment=payment)
         return payment
 
 

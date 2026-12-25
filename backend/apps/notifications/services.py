@@ -2,6 +2,34 @@ from apps.notifications.constants import NotificationType
 from apps.notifications.tasks import create_notification_task
 
 
+def broadcast_booking_update(*, booking_id, participant_ids, status):
+    """Push a lightweight booking invalidation to both booking participants."""
+    from asgiref.sync import async_to_sync
+    from channels.layers import get_channel_layer
+
+    try:
+        channel_layer = get_channel_layer()
+        if channel_layer is None:
+            return
+
+        payload = {
+            "event": "booking.updated",
+            "booking_id": str(booking_id),
+            "status": status,
+        }
+        for participant_id in participant_ids:
+            async_to_sync(channel_layer.group_send)(
+                f"notifications_{participant_id}",
+                {
+                    "type": "notification.message",
+                    "payload": payload,
+                },
+            )
+    except Exception:
+        # Realtime delivery is best-effort; it must not block a committed booking change.
+        return
+
+
 def dispatch_notification(*, user_id, notification_type, title, body, payload=None):
     create_notification_task.delay(
         user_id=str(user_id),
@@ -134,6 +162,53 @@ def notify_booking_action(*, booking, action):
         body=body,
         payload={"booking_id": str(booking.id), "status": booking.status},
     )
+
+
+def notify_payment_received(*, payment):
+    from apps.payments.services import payment_totals
+
+    booking = payment.booking
+    totals = payment_totals(booking)
+    amount = f"{payment.currency_code} {payment.amount:,.2f}"
+    outstanding = f"{booking.currency_code} {totals['outstanding_amount']:,.2f}"
+    payment_label = {
+        "deposit": "deposit",
+        "balance": "balance",
+        "full": "booking payment",
+    }.get(payment.payment_type, "booking payment")
+    is_fully_funded = totals["is_fully_funded"]
+    is_partial = totals["outstanding_amount"] > 0
+
+    if is_partial:
+        organizer_body = f"Your {payment_label} payment of {amount} was received. {outstanding} remains outstanding."
+        talent_body = f"The organizer made a part payment of {amount} for '{booking.title}'. {outstanding} remains outstanding."
+        title = "Part payment received"
+    elif is_fully_funded:
+        organizer_body = f"Your {payment_label} payment of {amount} was received. This booking is fully funded."
+        talent_body = f"The organizer completed payment for '{booking.title}'. The booking is fully funded."
+        title = "Payment received"
+    else:
+        organizer_body = f"Your {payment_label} payment of {amount} was received."
+        talent_body = f"A payment of {amount} was received for '{booking.title}'."
+        title = "Payment received"
+
+    payload = {
+        "booking_id": str(booking.id),
+        "payment_id": str(payment.id),
+        "payment_type": payment.payment_type,
+        "amount": str(payment.amount),
+        "total_paid": str(totals["total_paid"]),
+        "outstanding_amount": str(totals["outstanding_amount"]),
+        "fully_funded": is_fully_funded,
+    }
+    for user_id, body in ((booking.client_id, organizer_body), (booking.talent_id, talent_body)):
+        dispatch_notification(
+            user_id=user_id,
+            notification_type=NotificationType.PAYMENT_RECEIVED,
+            title=title,
+            body=body,
+            payload=payload,
+        )
 
 
 def notify_dispute_opened(*, dispute):

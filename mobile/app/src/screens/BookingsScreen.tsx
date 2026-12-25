@@ -138,6 +138,7 @@ export function BookingsScreen({
   const [paymentSummary, setPaymentSummary] = useState<BookingPaymentSummary | null>(null);
   const [paymentFlowOpen, setPaymentFlowOpen] = useState(false);
   const [paymentFlowType, setPaymentFlowType] = useState<"deposit" | "balance" | "full">("deposit");
+  const [paymentAmount, setPaymentAmount] = useState("");
   const [mobileMoneyProvider, setMobileMoneyProvider] = useState<MobileMoneyProvider>("mtn");
   const [mobileMoneyPhone, setMobileMoneyPhone] = useState(currentUser.phone || "");
   const [mobileMoneyPayment, setMobileMoneyPayment] = useState<PaystackMobileMoneyPayment | null>(null);
@@ -198,6 +199,29 @@ export function BookingsScreen({
       setFocusedBookingId(null);
     }
   }, [bookings, focusedBookingId, setFocusedBookingId]);
+
+  useEffect(() => {
+    void marketplace.refreshBookings();
+  }, [marketplace.refreshBookings]);
+
+  useEffect(() => {
+    if (!selectedBookingId) return;
+    const latestBooking = bookings.find((booking) => booking.id === selectedBookingId);
+    if (!latestBooking) return;
+    setSelectedBookingSnapshot((current) => {
+      if (!current || current.id !== latestBooking.id || latestBooking.updated_at > current.updated_at) {
+        return latestBooking;
+      }
+      return current;
+    });
+  }, [bookings, selectedBookingId]);
+
+  useEffect(() => {
+    if (!actionOpen || !selectedBookingId || !selectedBookingSnapshot) return;
+    const latestBooking = bookings.find((booking) => booking.id === selectedBookingId);
+    if (!latestBooking || latestBooking.updated_at <= selectedBookingSnapshot.updated_at) return;
+    void refreshBookingPaymentState(selectedBookingId);
+  }, [actionOpen, bookings, selectedBookingId, selectedBookingSnapshot]);
 
   useEffect(() => {
     if (!selectedBooking || !actionOpen || getEffectiveBookingStatus(selectedBooking) !== "completed") {
@@ -322,6 +346,8 @@ export function BookingsScreen({
           onBack={() => setPaymentFlowOpen(false)}
           onProviderChange={setMobileMoneyProvider}
           onPhoneChange={setMobileMoneyPhone}
+          amount={paymentAmount}
+          onAmountChange={setPaymentAmount}
           onSubmit={() => {
             void handleMobileMoneyCharge();
           }}
@@ -334,7 +360,7 @@ export function BookingsScreen({
           }}
           onUseSecureCheckout={() => {
             setPaymentFlowOpen(false);
-            void handlePaystackPayment(paymentFlowType);
+            void handlePaystackPayment(paymentFlowType, paymentAmount);
           }}
           onDone={() => {
             setPaymentFlowOpen(false);
@@ -1112,6 +1138,13 @@ async function handleCounteroffer() {
 
   function openPaymentFlow(paymentType: "deposit" | "balance" | "full") {
     setPaymentFlowType(paymentType);
+    const target =
+      paymentType === "deposit"
+        ? Number(paymentSummary?.deposit_amount || selectedBooking?.deposit_amount || 0) - Number(paymentSummary?.deposit_paid || 0)
+        : paymentType === "balance"
+          ? Number(paymentSummary?.balance_amount || selectedBooking?.balance_amount || 0) - Number(paymentSummary?.balance_paid || 0)
+          : Number(paymentSummary?.quoted_amount || selectedBooking?.quoted_amount || 0) - Number(paymentSummary?.total_paid || 0);
+    setPaymentAmount(target > 0 ? formatDecimalInput(target) : "");
     setMobileMoneyPayment(null);
     setMobileMoneyError(null);
     setMobileMoneyPhone(currentUser.phone || "");
@@ -1127,6 +1160,7 @@ async function handleCounteroffer() {
         payment_type: paymentFlowType,
         provider: mobileMoneyProvider,
         phone: mobileMoneyPhone,
+        ...(paymentAmount ? { amount: paymentAmount } : {}),
       });
       setMobileMoneyPayment(payment);
       if (payment.status === "success") await refreshBookingPaymentState(selectedBooking.id);
@@ -1152,12 +1186,12 @@ async function handleCounteroffer() {
     }
   }
 
-  async function handlePaystackPayment(paymentType: "deposit" | "balance" | "full") {
+  async function handlePaystackPayment(paymentType: "deposit" | "balance" | "full", amount: string) {
     if (!selectedBooking) return;
     setSubmitting(true);
     setActionError(null);
     try {
-      const checkout = await api.initializePaystackPayment(token, selectedBooking.id, paymentType);
+      const checkout = await api.initializePaystackPayment(token, selectedBooking.id, paymentType, amount);
       setPaystackCheckout({
         paymentType: checkout.payment_type,
         amount: checkout.amount,
@@ -1235,6 +1269,8 @@ function PaymentFlowScreen({
   onBack,
   onProviderChange,
   onPhoneChange,
+  amount,
+  onAmountChange,
   onSubmit,
   onCheckStatus,
   onRestart,
@@ -1251,6 +1287,8 @@ function PaymentFlowScreen({
   onBack: () => void;
   onProviderChange: (provider: MobileMoneyProvider) => void;
   onPhoneChange: (phone: string) => void;
+  amount: string;
+  onAmountChange: (amount: string) => void;
   onSubmit: () => void;
   onCheckStatus: () => void;
   onRestart: () => void;
@@ -1276,7 +1314,7 @@ function PaymentFlowScreen({
       <ScrollView style={styles.modalScroll} contentContainerStyle={styles.paymentFlowContent}>
         <View style={styles.paymentFlowSummaryCard}>
           <Text style={styles.paymentFlowEyebrow}>PAYMENT AMOUNT</Text>
-          <Text style={styles.paymentFlowAmount}>{formatMoney(booking.currency_code, payment?.amount || (paymentType === "deposit" ? booking.deposit_amount : booking.balance_amount))}</Text>
+          <Text style={styles.paymentFlowAmount}>{formatMoney(booking.currency_code, payment?.amount || amount || (paymentType === "deposit" ? booking.deposit_amount : paymentType === "balance" ? booking.balance_amount : booking.quoted_amount))}</Text>
           <Text style={styles.paymentFlowTitle}>{booking.title}</Text>
           <Text style={styles.paymentHint}>{paymentType === "deposit" ? "Deposit to secure this booking." : "Remaining balance for this booking."}</Text>
         </View>
@@ -1296,6 +1334,16 @@ function PaymentFlowScreen({
                 </Pressable>
               </View>
               <Text style={styles.paymentHint}>Mobile Money keeps the payment journey in the app. You will approve the charge on the phone number below.</Text>
+            </View>
+            <View style={styles.paymentFlowSection}>
+              <TextField
+                label="Payment amount"
+                value={amount}
+                onChangeText={onAmountChange}
+                placeholder="Enter an amount"
+                keyboardType="decimal-pad"
+                helperText="You can pay part of this milestone. The remaining amount stays due."
+              />
             </View>
             <View style={styles.paymentFlowSection}>
               <Text style={styles.sectionMiniTitle}>Mobile Money provider</Text>
@@ -1525,6 +1573,8 @@ function formatFundsState(status: string) {
       return "Payout ready";
     case "payout_pending":
       return "Payout pending";
+    case "payout_failed":
+      return "Payout needs attention";
     case "payout_paid":
       return "Payout paid";
     case "refund_pending":

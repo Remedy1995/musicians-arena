@@ -177,6 +177,11 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
   }, [role]);
 
   useEffect(() => {
+    setError(null);
+    setSuccessMessage(null);
+  }, [profileCategory]);
+
+  useEffect(() => {
     onStackedDetailChange?.(Boolean(profileCategory || selectedMediaId || (activeSection === "portfolio" && portfolioOpen)));
     return () => onStackedDetailChange?.(false);
   }, [activeSection, onStackedDetailChange, portfolioOpen, profileCategory, selectedMediaId]);
@@ -454,6 +459,8 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
       ) : (
         <Pressable
           onPress={() => {
+            setError(null);
+            setSuccessMessage(null);
             setActiveSection("basic");
             setProfileCategory(null);
           }}
@@ -540,13 +547,12 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
         </View>
       ) : null}
 
-      <ScrollView contentContainerStyle={styles.form}>
+      <ScrollView contentContainerStyle={[styles.form, profileCategory === "personal" ? styles.personalInformationForm : null]}>
         {successMessage ? <Text style={styles.success}>{successMessage}</Text> : null}
         {profileCategory !== null && (role !== "talent" || activeSection === "basic") ? (
           <>
             {profileCategory === "personal" ? (
               <View style={styles.personalInformationSection}>
-                <Text style={styles.categoryIntro}>Update the account details used to identify and contact you. Your email is kept read-only for account security.</Text>
                 <TextField
                   label="Username"
                   value={form.username}
@@ -578,7 +584,6 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
                   onChangeText={() => undefined}
                   keyboardType="email-address"
                   editable={false}
-                  helperText="Email cannot be changed here. Contact support if you need help with your email address."
                 />
               </View>
             ) : null}
@@ -662,13 +667,23 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
             ) : null}
             {role === "talent" && profileCategory === "payouts" ? (
               <View style={styles.payoutSection}>
-                <SectionHeader title="Payout details" action={payoutRecipient ? "Connected" : "Not set"} />
-                <Text style={styles.categoryIntro}>Add the mobile-money or bank account where approved earnings should be sent. Only masked details are shown after saving.</Text>
+                <SectionHeader
+                  title={payoutForm.recipientType === "mobile_money" ? "Mobile-money payout" : "Bank payout"}
+                  action={payoutRecipient ? "Connected" : "Not set"}
+                />
+                <Text style={styles.categoryIntro}>
+                  {payoutForm.recipientType === "mobile_money"
+                    ? "Add the mobile-money account where approved earnings should be sent."
+                    : "Add the bank account where approved earnings should be sent."} Only masked details are shown after saving.
+                </Text>
                 <View style={styles.selectorRow}>
                   {(["mobile_money", "ghipss"] as const).map((recipientType) => (
                     <Pressable
                       key={recipientType}
-                      onPress={() => setPayoutForm((current) => ({ ...current, recipientType }))}
+                      onPress={() => {
+                        setError(null);
+                        setPayoutForm((current) => ({ ...current, recipientType, accountNumber: "", providerId: "" }));
+                      }}
                       style={[styles.selectorChip, payoutForm.recipientType === recipientType ? styles.selectorChipActive : undefined]}
                     >
                       <Text style={[styles.selectorChipLabel, payoutForm.recipientType === recipientType ? styles.selectorChipLabelActive : undefined]}>
@@ -677,12 +692,18 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
                     </Pressable>
                   ))}
                 </View>
-                <TextField label="Account name" value={payoutForm.displayName} onChangeText={(value) => setPayoutForm((current) => ({ ...current, displayName: value }))} />
+                <TextField
+                  label={payoutForm.recipientType === "mobile_money" ? "Mobile-money account name" : "Bank account name"}
+                  value={payoutForm.displayName}
+                  onChangeText={(value) => setPayoutForm((current) => ({ ...current, displayName: value }))}
+                  placeholder={payoutForm.recipientType === "mobile_money" ? "Name registered to the mobile-money account" : "Name on the bank account"}
+                />
                 <TextField
                   label={payoutForm.recipientType === "mobile_money" ? "Mobile-money number" : "Bank account number"}
                   value={payoutForm.accountNumber}
                   onChangeText={(value) => setPayoutForm((current) => ({ ...current, accountNumber: value }))}
-                  keyboardType="phone-pad"
+                  placeholder={payoutForm.recipientType === "mobile_money" ? "Mobile-money number" : "Bank account number"}
+                  keyboardType={payoutForm.recipientType === "mobile_money" ? "phone-pad" : "default"}
                 />
                 {loadingPayoutProviders ? <Text style={styles.payoutProviderHint}>Loading available providers...</Text> : null}
                 {!loadingPayoutProviders && payoutProviders.length ? (
@@ -691,15 +712,23 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
                     visibleOptions={payoutProviders.slice(0, 2).map((provider) => ({ key: provider.id, label: provider.name }))}
                     selectedKey={payoutForm.providerId}
                     onChange={(providerId) => setPayoutForm((current) => ({ ...current, providerId }))}
-                    headerLabel={payoutForm.recipientType === "mobile_money" ? "Mobile-money provider" : "Bank"}
-                    menuTitle={payoutForm.recipientType === "mobile_money" ? "Mobile-money providers" : "Banks"}
-                    triggerLabel={payoutProviders.find((provider) => provider.id === payoutForm.providerId)?.name || "Choose provider"}
+                    headerLabel={payoutForm.recipientType === "mobile_money" ? "Mobile-money network" : "Bank"}
+                    menuTitle={payoutForm.recipientType === "mobile_money" ? "Choose mobile-money network" : "Choose bank"}
+                    triggerLabel={payoutProviders.find((provider) => provider.id === payoutForm.providerId)?.name || "Choose"}
                   />
                 ) : null}
                 {!loadingPayoutProviders && !payoutProviders.length ? (
-                  <Text style={styles.payoutProviderHint}>{payoutProviderError || "Provider options are managed securely by the platform."}</Text>
-                ) : null}
-                <SecondaryButton label={savingPayoutRecipient ? "Saving payout details..." : payoutRecipient ? "Update payout details" : "Save payout details"} onPress={() => void handleSavePayoutRecipient()} />
+                  <Text style={styles.payoutProviderNotice}>
+                    {payoutProviderError || "Provider options are managed securely by the platform."}
+                  </Text>
+                ) : (
+                  <Text style={styles.payoutProviderHint}>Choose your network or bank from the platform catalog. Provider codes are managed securely by the backend.</Text>
+                )}
+                <SecondaryButton
+                  label={savingPayoutRecipient ? "Saving payout details..." : payoutRecipient ? "Update payout details" : "Save payout details"}
+                  onPress={() => void handleSavePayoutRecipient()}
+                  disabled={savingPayoutRecipient || loadingPayoutProviders || payoutProviders.length === 0}
+                />
               </View>
             ) : null}
           </>
@@ -838,7 +867,7 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
             </View>
           </View>
         ) : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error && profileCategory !== null ? <Text style={styles.error}>{error}</Text> : null}
         {profileCategory !== null && profileCategory !== "payouts" && (role !== "talent" || activeSection === "basic") ? (
           <PrimaryButton
             label={saving ? "Saving..." : "Save profile"}
@@ -980,7 +1009,11 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
 
   async function handleSavePayoutRecipient() {
     if (!payoutForm.displayName.trim() || !payoutForm.accountNumber.trim() || !payoutForm.providerId.trim()) {
-      setError("Add the account name, account number, and choose a payout provider before saving payout details.");
+      setError(
+        payoutForm.recipientType === "mobile_money"
+          ? "Add the mobile-money account name, mobile-money number, and choose a mobile-money network before saving."
+          : "Add the bank account name, bank account number, and choose a bank before saving.",
+      );
       return;
     }
     setSavingPayoutRecipient(true);
@@ -1829,6 +1862,9 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing[5],
     paddingBottom: theme.spacing[8],
   },
+  personalInformationForm: {
+    paddingTop: theme.spacing[2],
+  },
   portfolioSection: {
     gap: theme.spacing[4],
     marginTop: theme.spacing[2],
@@ -1934,6 +1970,12 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
     lineHeight: theme.typography.lineHeight.sm,
     color: theme.semanticColors.textMuted,
+  },
+  payoutProviderNotice: {
+    fontFamily: theme.typography.fontFamily.bodyMedium,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.colors.ember[600],
   },
   categoryChips: {
     flexDirection: "row",

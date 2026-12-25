@@ -12,6 +12,7 @@ class NotificationType:
     BOOKING_REJECTED = "booking_rejected"
     BOOKING_CANCELLED = "booking_cancelled"
     BOOKING_CONFIRMED = "booking_confirmed"
+    PAYMENT_RECEIVED = "payment_received"
     DISPUTE_OPENED = "dispute_opened"
     DISPUTE_RESOLVED = "dispute_resolved"
     DISPUTE_REJECTED = "dispute_rejected"

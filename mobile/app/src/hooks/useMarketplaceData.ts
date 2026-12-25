@@ -1,7 +1,8 @@
+import { AppState } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiConfig } from "../config/api";
-import { api } from "../services/api";
+import { api, GigListQuery } from "../services/api";
 import {
   BookingItem,
   ConversationItem,
@@ -59,14 +60,20 @@ export function useMarketplaceData(token: string) {
   const [loading, setLoading] = useState(true);
   const [loadingMoreGigs, setLoadingMoreGigs] = useState(false);
   const [loadingMoreMyGigs, setLoadingMoreMyGigs] = useState(false);
+  const [gigSearchLoading, setGigSearchLoading] = useState(false);
+  const [gigSearchError, setGigSearchError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notificationSocketConnected, setNotificationSocketConnected] = useState(false);
   const loadingMoreGigsRef = useRef(false);
   const loadingMoreMyGigsRef = useRef(false);
+  const gigQueryRef = useRef<GigListQuery>({});
+  const gigSearchRequestRef = useRef(0);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setGigSearchError(null);
+    gigQueryRef.current = {};
     try {
       const me = await api.me(token);
       const [talentsResult, gigsResult, bookingsResult, conversationsResult, notificationsResult, unreadResult, categoriesResult, eventTypesResult, myGigsResult] =
@@ -138,6 +145,15 @@ export function useMarketplaceData(token: string) {
     }
   }, [token]);
 
+  const refreshBookings = useCallback(async () => {
+    try {
+      const bookings = await api.bookings(token);
+      setData((current) => ({ ...current, bookings }));
+    } catch {
+      // Keep the current booking list if a background reconciliation request fails.
+    }
+  }, [token]);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -147,6 +163,24 @@ export function useMarketplaceData(token: string) {
     let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempts = 0;
     let isMounted = true;
+
+    const syncBooking = async (bookingId: string) => {
+      try {
+        const booking = await api.bookingDetail(token, bookingId);
+        if (!isMounted) return;
+        setData((current) => {
+          const exists = current.bookings.some((item) => item.id === booking.id);
+          return {
+            ...current,
+            bookings: exists
+              ? current.bookings.map((item) => (item.id === booking.id ? booking : item))
+              : [booking, ...current.bookings],
+          };
+        });
+      } catch {
+        // A later foreground reconciliation can recover a temporarily unavailable detail request.
+      }
+    };
 
     const connect = () => {
       socket = new WebSocket(`${apiConfig.wsBaseUrl}/ws/notifications/?token=${token}`);
@@ -158,12 +192,19 @@ export function useMarketplaceData(token: string) {
 
       socket.onmessage = (messageEvent) => {
         const payload = JSON.parse(messageEvent.data) as NotificationSocketPayload;
+        if (payload.event === "booking.updated" && payload.booking_id) {
+          void syncBooking(payload.booking_id);
+        }
         if (payload.event === "notification.created" && payload.notification) {
           setData((current) => ({
             ...current,
             notifications: [payload.notification as NotificationItem, ...current.notifications].slice(0, 30),
             unreadCount: typeof payload.unread_count === "number" ? payload.unread_count : current.unreadCount + 1,
           }));
+          const bookingId = payload.notification.payload_json?.booking_id;
+          if (typeof bookingId === "string") {
+            void syncBooking(bookingId);
+          }
         }
       };
 
@@ -191,6 +232,13 @@ export function useMarketplaceData(token: string) {
       setNotificationSocketConnected(false);
     };
   }, [token]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") void refreshBookings();
+    });
+    return () => subscription.remove();
+  }, [refreshBookings]);
 
   const applyChatEvent = useCallback((event: ChatSocketPayload) => {
     if (event.event === "message.created") {
@@ -246,12 +294,36 @@ export function useMarketplaceData(token: string) {
     });
   }, []);
 
+  const searchGigs = useCallback(async (query: GigListQuery) => {
+    const requestId = gigSearchRequestRef.current + 1;
+    gigSearchRequestRef.current = requestId;
+    gigQueryRef.current = query;
+    setGigSearchLoading(true);
+    setGigSearchError(null);
+    try {
+      const response = await api.gigsPage(token, 1, query);
+      if (requestId !== gigSearchRequestRef.current) return;
+      setData((current) => ({
+        ...current,
+        gigs: response.results,
+        gigsCount: response.count,
+        gigsNextPage: response.next ? 2 : null,
+      }));
+    } catch (caught) {
+      if (requestId === gigSearchRequestRef.current) {
+        setGigSearchError(caught instanceof Error ? caught.message : "Unable to search opportunities.");
+      }
+    } finally {
+      if (requestId === gigSearchRequestRef.current) setGigSearchLoading(false);
+    }
+  }, [token]);
+
   const loadMoreGigs = useCallback(async () => {
     if (!data.gigsNextPage || loadingMoreGigsRef.current) return;
     loadingMoreGigsRef.current = true;
     setLoadingMoreGigs(true);
     try {
-      const response = await api.gigsPage(token, data.gigsNextPage);
+      const response = await api.gigsPage(token, data.gigsNextPage, gigQueryRef.current);
       setData((current) => ({
         ...current,
         gigs: [...current.gigs, ...response.results.filter((item) => !current.gigs.some((existing) => existing.id === item.id))],
@@ -289,10 +361,14 @@ export function useMarketplaceData(token: string) {
     loading,
     loadingMoreGigs,
     loadingMoreMyGigs,
+    gigSearchLoading,
+    gigSearchError,
     error,
     refresh,
+    refreshBookings,
     applyChatEvent,
     markNotificationReadLocal,
+    searchGigs,
     loadMoreGigs,
     loadMoreMyGigs,
     notificationSocketConnected,

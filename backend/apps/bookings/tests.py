@@ -48,6 +48,21 @@ class BookingAcceptanceFlowTests(TestCase):
             "balance_amount": "0.00",
         }
 
+    @patch("apps.notifications.services.broadcast_booking_update")
+    def test_status_transition_broadcasts_after_commit(self, broadcast_update):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.booking.transition_status(
+                to_status=Booking.Status.CONFIRMED,
+                changed_by=self.organizer,
+                reason="Deposit received.",
+            )
+
+        broadcast_update.assert_called_once_with(
+            booking_id=str(self.booking.id),
+            participant_ids={str(self.organizer.id), str(self.talent.id)},
+            status=Booking.Status.CONFIRMED,
+        )
+
     @patch("apps.bookings.views.notify_booking_action")
     def test_assigned_talent_can_accept_a_pending_booking(self, notify_action):
         self.api_client.force_authenticate(self.talent)

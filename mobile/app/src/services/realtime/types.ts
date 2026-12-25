@@ -4,6 +4,8 @@ export type NotificationSocketPayload = {
   event: string;
   notification?: NotificationItem;
   unread_count?: number;
+  booking_id?: string;
+  status?: string;
 };
 
 export type ChatMessageCreatedPayload = {

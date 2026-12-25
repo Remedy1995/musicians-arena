@@ -5,9 +5,10 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User, UserCapability
-from apps.gigs.models import Gig, GigInterest
+from apps.bookings.models import Booking
+from apps.gigs.models import Gig, GigInterest, GigTalentCategory
 from apps.messaging.models import Conversation, Message
-from apps.profiles.models import ClientProfile, TalentCategory, TalentProfile, UserProfile
+from apps.profiles.models import ClientProfile, EventType, TalentCategory, TalentProfile, UserProfile
 
 
 class GigInvitationFlowTests(TestCase):
@@ -31,9 +32,11 @@ class GigInvitationFlowTests(TestCase):
         UserProfile.objects.create(user=self.talent, display_name="Ama Keys")
         ClientProfile.objects.create(user=self.organizer, organization_name="Grace Chapel", location="Accra", description="A church community")
         category = TalentCategory.objects.create(name="Keyboardist", slug="keyboardist")
+        self.event_type = EventType.objects.create(name="Worship Service", slug="worship-service")
         TalentProfile.objects.create(user=self.talent, primary_category=category)
         self.gig = Gig.objects.create(
             organizer=self.organizer,
+            event_type=self.event_type,
             title="Sunday worship service",
             description="Lead keys for the morning service.",
             event_date=date(2026, 9, 6),
@@ -44,6 +47,31 @@ class GigInvitationFlowTests(TestCase):
             budget_min="500.00",
             budget_max="800.00",
         )
+        GigTalentCategory.objects.create(gig=self.gig, category=category)
+
+    def test_talent_gig_search_matches_title_event_type_category_and_location(self):
+        self.client.force_authenticate(self.talent)
+
+        for term in ["worship", "Worship Service", "Keyboardist", "Greater Accra"]:
+            response = self.client.get("/api/v1/gigs/", {"search": term, "page": 1})
+
+            self.assertEqual(response.status_code, 200)
+            results = response.data["results"]
+            self.assertEqual([str(item["id"]) for item in results], [str(self.gig.id)])
+
+    def test_talent_can_filter_gigs_by_partial_city_and_demographic_ids(self):
+        self.client.force_authenticate(self.talent)
+
+        for params in [
+            {"city": "acc"},
+            {"region": "greater"},
+            {"event_type": str(self.event_type.id)},
+            {"required_category": str(self.gig.required_categories.get().category_id)},
+        ]:
+            response = self.client.get("/api/v1/gigs/", {**params, "page": 1})
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual([str(item["id"]) for item in response.data["results"]], [str(self.gig.id)])
 
     def test_talent_can_see_organizer_contact_on_gig_detail(self):
         self.client.force_authenticate(self.talent)
@@ -266,6 +294,48 @@ class GigInvitationFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("accept the invitation", str(response.data))
+
+    def test_organizer_cannot_invite_or_promote_talent_after_booking_starts(self):
+        Booking.objects.create(
+            client=self.organizer,
+            talent=self.talent,
+            gig=self.gig,
+            title=self.gig.title,
+            event_date=self.gig.event_date,
+            start_time=self.gig.start_time,
+            venue_address=self.gig.venue_address,
+            city=self.gig.city,
+            region=self.gig.region,
+            status=Booking.Status.IN_PROGRESS,
+        )
+        self.client.force_authenticate(self.organizer)
+
+        invite_response = self.client.post(
+            f"/api/v1/gigs/{self.gig.id}/invitations/",
+            {"talent_id": str(self.talent.id)},
+            format="json",
+        )
+
+        self.assertEqual(invite_response.status_code, 400)
+        self.assertIn("already in a booking", str(invite_response.data))
+
+        interest = GigInterest.objects.create(
+            gig=self.gig,
+            talent=self.talent,
+            talent_profile=self.talent.talent_profile,
+            initiated_by=GigInterest.InitiatedBy.TALENT,
+            status=GigInterest.Status.INTERESTED,
+        )
+        promote_response = self.client.patch(
+            f"/api/v1/gigs/interests/{interest.id}/",
+            {"status": GigInterest.Status.INVITED},
+            format="json",
+        )
+
+        self.assertEqual(promote_response.status_code, 400)
+        self.assertIn("already in a booking", str(promote_response.data))
+        interest.refresh_from_db()
+        self.assertEqual(interest.status, GigInterest.Status.INTERESTED)
 
     def test_accepted_invitation_locks_gig_for_other_talent_and_invites(self):
         accepted_interest = GigInterest.objects.create(

@@ -265,6 +265,7 @@ class PaystackInitializeView(APIView):
                 booking=booking,
                 payer=request.user,
                 payment_type=serializer.validated_data["payment_type"],
+                amount=serializer.validated_data.get("amount"),
             )
         except PaystackError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
@@ -302,6 +303,7 @@ class PaystackMobileMoneyChargeView(APIView):
                 payment_type=serializer.validated_data["payment_type"],
                 provider=serializer.validated_data["provider"],
                 phone=serializer.validated_data["phone"],
+                amount=serializer.validated_data.get("amount"),
             )
         except PaystackError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)

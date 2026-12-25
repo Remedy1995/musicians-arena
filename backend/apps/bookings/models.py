@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from apps.common.models import TimeStampedUUIDModel
@@ -106,6 +106,18 @@ class Booking(TimeStampedUUIDModel):
             to_status=to_status,
             changed_by=changed_by,
             reason=reason,
+        )
+        from apps.notifications.services import broadcast_booking_update
+
+        booking_id = str(self.id)
+        participant_ids = {str(self.client_id), str(self.talent_id)}
+        next_status = self.status
+        transaction.on_commit(
+            lambda: broadcast_booking_update(
+                booking_id=booking_id,
+                participant_ids=participant_ids,
+                status=next_status,
+            )
         )
 
     class Meta:

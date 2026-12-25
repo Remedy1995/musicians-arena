@@ -10,7 +10,7 @@ type TextFieldProps = {
   placeholder?: string;
   helperText?: string;
   multiline?: boolean;
-  keyboardType?: "default" | "email-address" | "phone-pad" | "url";
+  keyboardType?: "default" | "email-address" | "phone-pad" | "decimal-pad" | "url";
   secureTextEntry?: boolean;
   editable?: boolean;
   leftAccessory?: ReactNode;

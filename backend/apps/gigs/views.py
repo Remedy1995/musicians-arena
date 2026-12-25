@@ -42,7 +42,16 @@ from apps.notifications.services import (
 class GigListCreateView(ScopedWriteThrottleMixin, generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
     queryset = Gig.objects.none()
-    search_fields = ["title", "description", "city", "region"]
+    search_fields = [
+        "title",
+        "description",
+        "city",
+        "region",
+        "venue_name",
+        "venue_address",
+        "event_type__name",
+        "required_categories__category__name",
+    ]
     ordering_fields = ["event_date", "created_at", "budget_max"]
     filterset_class = GigFilter
     pagination_class = OptionalMarketplacePagination
@@ -74,7 +83,7 @@ class GigListCreateView(ScopedWriteThrottleMixin, generics.ListCreateAPIView):
                 organizer__is_active=True,
                 has_active_booking=False,
                 has_accepted_invitation=False,
-            )
+            ).distinct()
 
         if user.has_capability("talent"):
             accepted_for_user = accepted_invitation.filter(talent_id=user.id)
@@ -91,7 +100,7 @@ class GigListCreateView(ScopedWriteThrottleMixin, generics.ListCreateAPIView):
             )
             return queryset.distinct()
 
-        return queryset.filter(status=Gig.Status.OPEN, organizer__is_active=True)
+        return queryset.filter(status=Gig.Status.OPEN, organizer__is_active=True).distinct()
 
     def get_serializer_class(self):
         if self.request.method == "POST":
@@ -267,11 +276,11 @@ class GigInterestStatusUpdateView(ScopedWriteThrottleMixin, generics.UpdateAPIVi
         interest = self.get_object()
         if request.user.id != interest.gig.organizer_id:
             raise PermissionDenied("Only the organizer can manage gig interests.")
-        if (
-            request.data.get("status") == GigInterest.Status.INVITED
-            and interest.gig.interests.filter(status=GigInterest.Status.INVITE_ACCEPTED).exclude(pk=interest.pk).exists()
-        ):
-            raise ValidationError("This opportunity already has an accepted invitation and cannot accept another invitation.")
+        if request.data.get("status") == GigInterest.Status.INVITED:
+            if interest.gig.bookings.exclude(status__in=[Booking.Status.CANCELLED, Booking.Status.REFUNDED]).exists():
+                raise ValidationError("This opportunity is already in a booking and cannot accept another invitation.")
+            if interest.gig.interests.filter(status=GigInterest.Status.INVITE_ACCEPTED).exclude(pk=interest.pk).exists():
+                raise ValidationError("This opportunity already has an accepted invitation and cannot accept another invitation.")
         serializer = self.get_serializer(interest, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
