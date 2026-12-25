@@ -73,6 +73,9 @@ export default (): ExpoConfig => {
     android: androidConfig,
     plugins: [
       ...(baseConfig.plugins || []),
+      "expo-asset",
+      "expo-video",
+      "expo-audio",
       ...(nativePushEnabled ? ["expo-notifications"] : []),
       "./plugins/withIosPushCapability",
       ...(allowInsecureHttp ? ["./plugins/withAndroidCleartextTraffic"] : []),

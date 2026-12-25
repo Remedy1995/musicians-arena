@@ -1,5 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { ResizeMode, Video } from "expo-av";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { useEffect, useRef, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -910,14 +911,10 @@ function TalentPortfolioMediaScreen({ media, onBack }: { media: TalentMediaItem;
           <View style={styles.portfolioMediaFrame}>
             {mediaReady && media.media_type === "image" ? (
               <Image source={{ uri: mediaUrl }} style={styles.portfolioMediaImage} resizeMode="contain" />
-            ) : mediaReady && (media.media_type === "video" || media.media_type === "audio") ? (
-              <Video
-                source={{ uri: mediaUrl }}
-                style={styles.portfolioMediaPlayer}
-                useNativeControls
-                resizeMode={ResizeMode.CONTAIN}
-                shouldPlay={false}
-              />
+            ) : mediaReady && media.media_type === "video" ? (
+              <PortfolioVideoPlayer uri={mediaUrl} />
+            ) : mediaReady && media.media_type === "audio" ? (
+              <PortfolioAudioPlayer uri={mediaUrl} />
             ) : (
               <View style={styles.portfolioMediaUnavailable}>
                 <MaterialCommunityIcons
@@ -950,6 +947,35 @@ function TalentPortfolioMediaScreen({ media, onBack }: { media: TalentMediaItem;
         </ScrollView>
       </View>
     </Screen>
+  );
+}
+
+function PortfolioVideoPlayer({ uri }: { uri: string }) {
+  const player = useVideoPlayer(uri, (videoPlayer) => {
+    videoPlayer.loop = false;
+  });
+
+  return <VideoView player={player} style={styles.portfolioMediaPlayer} nativeControls contentFit="contain" />;
+}
+
+function PortfolioAudioPlayer({ uri }: { uri: string }) {
+  const player = useAudioPlayer(uri);
+  const status = useAudioPlayerStatus(player);
+
+  return (
+    <View style={styles.portfolioAudioPlayer}>
+      <MaterialCommunityIcons name="music-circle" size={64} color={theme.semanticColors.textOnDark} />
+      <Text style={styles.portfolioMediaUnavailableLabel}>Audio portfolio sample</Text>
+      <Pressable
+        onPress={() => (status.playing ? player.pause() : player.play())}
+        style={styles.portfolioAudioButton}
+        accessibilityRole="button"
+        accessibilityLabel={status.playing ? "Pause audio sample" : "Play audio sample"}
+      >
+        <MaterialCommunityIcons name={status.playing ? "pause" : "play"} size={21} color={theme.semanticColors.textOnDark} />
+        <Text style={styles.portfolioAudioButtonLabel}>{status.playing ? "Pause" : "Play"}</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -1618,6 +1644,30 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     color: theme.semanticColors.textOnDark,
     textAlign: "center",
+  },
+  portfolioAudioPlayer: {
+    minHeight: 260,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.spacing[3],
+    padding: theme.spacing[5],
+  },
+  portfolioAudioButton: {
+    minWidth: 118,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: theme.spacing[2],
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing[4],
+    paddingVertical: theme.spacing[3],
+    backgroundColor: theme.semanticColors.primary,
+  },
+  portfolioAudioButtonLabel: {
+    fontFamily: theme.typography.fontFamily.bodySemibold,
+    fontSize: theme.typography.size.sm,
+    color: theme.semanticColors.textOnDark,
   },
   portfolioMediaInfoCard: {
     gap: theme.spacing[3],
