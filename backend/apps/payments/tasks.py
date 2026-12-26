@@ -10,6 +10,25 @@ def execute_payout_task(self, payout_id):
     try:
         payout = execute_paystack_payout(payout_id=payout_id)
     except Exception as exc:
+        try:
+            payout = Payout.objects.get(id=payout_id)
+        except Payout.DoesNotExist:
+            raise self.retry(exc=exc, countdown=min(300, 30 * (self.request.retries + 1)))
+
+        reference = payout.provider_reference or payout.idempotency_key or f"ma_payout_{payout.id.hex}"
+        payout.idempotency_key = reference
+        payout.provider_reference = reference
+        payout.status = Payout.Status.FAILED if self.request.retries >= self.max_retries else Payout.Status.PENDING
+        payout.metadata_json = {
+            **(payout.metadata_json or {}),
+            "last_error": str(exc),
+        }
+        payout.save(update_fields=["idempotency_key", "provider_reference", "status", "metadata_json", "updated_at"])
+        if payout.status == Payout.Status.FAILED:
+            from apps.notifications.services import notify_payout_event
+
+            notify_payout_event(payout=payout, event="failed")
+            return str(payout.id)
         raise self.retry(exc=exc, countdown=min(300, 30 * (self.request.retries + 1)))
     return str(payout.id)
 

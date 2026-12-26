@@ -315,12 +315,21 @@ def _paystack_request(method, path, payload=None):
         with urllib.request.urlopen(request, timeout=settings.PAYSTACK_REQUEST_TIMEOUT_SECONDS) as response:
             response_body = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise PaystackError("The payment service rejected the request. Please try again.") from exc
+        try:
+            error_body = json.loads(exc.read().decode("utf-8"))
+        except (AttributeError, UnicodeDecodeError, json.JSONDecodeError):
+            error_body = {}
+        message = error_body.get("message") or error_body.get("error")
+        raise PaystackError(message or "The payment service rejected the request. Please try again.") from exc
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise PaystackError("The payment service is temporarily unavailable. Please try again.") from exc
 
     if not response_body.get("status"):
-        raise PaystackError("The payment service rejected the transaction. Please try again.")
+        raise PaystackError(
+            response_body.get("message")
+            or response_body.get("error")
+            or "The payment service rejected the transaction. Please try again."
+        )
     return response_body.get("data") or {}
 
 

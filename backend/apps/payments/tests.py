@@ -84,6 +84,17 @@ class PaymentRequestTests(TestCase):
         with self.assertRaisesMessage(PaystackError, "The payment service rejected the request."):
             _paystack_request("GET", "/balance")
 
+    @override_settings(PAYSTACK_SECRET_KEY="sk_test_example")
+    @patch("apps.payments.services.urllib.request.urlopen")
+    def test_provider_rejection_message_is_preserved(self, urlopen):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"status": false, "message": "Insufficient balance"}'
+        urlopen.return_value = response
+
+        with self.assertRaisesMessage(PaystackError, "Insufficient balance"):
+            _paystack_request("POST", "/transfer", {})
+
 
 class PayoutRecipientViewTests(TestCase):
     def setUp(self):
