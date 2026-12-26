@@ -1,11 +1,13 @@
 from datetime import timedelta
+import re
 
 from django.test import TestCase, override_settings
+from django.core import mail
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework.authtoken.models import Token
 
-from apps.accounts.models import User, UserCapability
+from apps.accounts.models import AuthCode, User, UserCapability
 from apps.accounts.authentication import get_valid_token_for_user
 from apps.accounts.serializers import RegisterSerializer
 from apps.profiles.models import ClientProfile, TalentCategory, TalentProfile, TalentSkill
@@ -50,6 +52,103 @@ class RegistrationCapabilityTests(TestCase):
         self.assertEqual(user.capability_values(), ["talent"])
         self.assertTrue(TalentProfile.objects.filter(user=user).exists())
         self.assertFalse(ClientProfile.objects.filter(user=user).exists())
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class AuthenticationChallengeTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def _latest_code(self):
+        self.assertTrue(mail.outbox)
+        body = mail.outbox[-1].body
+        match = re.search(r": (\d{6})\n", body)
+        self.assertIsNotNone(match, body)
+        return match.group(1)
+
+    def test_registration_rejects_missing_or_invalid_phone_before_sending_email(self):
+        payload = {
+            "username": "needs_phone",
+            "email": "needs-phone@example.com",
+            "password": "Password123",
+            "display_name": "Needs Phone",
+        }
+        for fields in ({}, {"phone": None}, {"phone": ""}, {"phone": "   "}, {"phone": "+"}):
+            with self.subTest(fields=fields):
+                response = self.client.post("/api/v1/auth/register/", {**payload, **fields}, format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("phone", response.data)
+        self.assertFalse(User.objects.filter(username="needs_phone").exists())
+        self.assertFalse(mail.outbox)
+
+    def test_registration_requires_email_verification_before_login(self):
+        response = self.client.post(
+            "/api/v1/auth/register/",
+            {
+                "username": "verify_me",
+                "email": "verify-me@example.com",
+                "phone": "+233200000096",
+                "password": "Password123",
+                "display_name": "Verify Me",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get(username="verify_me")
+        self.assertEqual(user.phone, "+233200000096")
+        self.assertEqual(user.status, User.Status.PENDING_VERIFICATION)
+        self.assertEqual(AuthCode.objects.filter(user=user, purpose=AuthCode.Purpose.EMAIL_VERIFICATION).count(), 1)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/login/",
+                {"identifier": "verify_me", "password": "Password123"},
+                format="json",
+            ).status_code,
+            400,
+        )
+
+        verify_response = self.client.post(
+            "/api/v1/auth/email-verification/confirm/",
+            {"email": user.email, "code": self._latest_code()},
+            format="json",
+        )
+
+        self.assertEqual(verify_response.status_code, 200)
+        user.refresh_from_db()
+        self.assertEqual(user.status, User.Status.ACTIVE)
+        self.assertIsNotNone(user.email_verified_at)
+        self.assertIn("token", verify_response.data)
+
+    def test_password_reset_uses_email_code_and_revokes_existing_tokens(self):
+        user = User.objects.create_user(
+            username="reset_me",
+            email="reset-me@example.com",
+            password="OldPassword123",
+        )
+        old_token = get_valid_token_for_user(user)
+
+        request_response = self.client.post(
+            "/api/v1/auth/password-reset/request/",
+            {"email": user.email},
+            format="json",
+        )
+        self.assertEqual(request_response.status_code, 200)
+
+        reset_response = self.client.post(
+            "/api/v1/auth/password-reset/confirm/",
+            {
+                "email": user.email,
+                "code": self._latest_code(),
+                "new_password": "NewPassword123",
+            },
+            format="json",
+        )
+
+        self.assertEqual(reset_response.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("NewPassword123"))
+        self.assertFalse(Token.objects.filter(pk=old_token.pk).exists())
 
     def test_registration_creates_a_neutral_account_without_a_profile(self):
         serializer = RegisterSerializer(

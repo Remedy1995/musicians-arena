@@ -20,7 +20,7 @@ class User(TimeStampedUUIDModel, AbstractUser):
     email = models.EmailField(unique=True, null=True, blank=True)
     phone = models.CharField(max_length=20, unique=True, null=True, blank=True)
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.ACCOUNT)
-    status = models.CharField(max_length=32, choices=Status.choices, default=Status.PENDING_VERIFICATION)
+    status = models.CharField(max_length=32, choices=Status.choices, default=Status.ACTIVE)
     phone_verified_at = models.DateTimeField(null=True, blank=True)
     email_verified_at = models.DateTimeField(null=True, blank=True)
 
@@ -87,3 +87,27 @@ class VerificationRecord(TimeStampedUUIDModel):
 
     def __str__(self):
         return f"{self.user_id}:{self.verification_type}:{self.status}"
+
+
+class AuthCode(TimeStampedUUIDModel):
+    class Purpose(models.TextChoices):
+        EMAIL_VERIFICATION = "email_verification", "Email verification"
+        PASSWORD_RESET = "password_reset", "Password reset"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="auth_codes")
+    purpose = models.CharField(max_length=32, choices=Purpose.choices)
+    code_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["user", "purpose", "expires_at"],
+                name="accounts_au_user_id_2d3d8c_idx",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user_id}:{self.purpose}:{self.expires_at.isoformat()}"

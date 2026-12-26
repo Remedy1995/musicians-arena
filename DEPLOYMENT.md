@@ -209,6 +209,25 @@ The domain values should be:
     DJANGO_USE_X_FORWARDED_HOST=True
     DJANGO_USE_X_FORWARDED_PORT=True
 
+Configure outbound email in `backend/.env` for the verified `musicianz.site`
+domain in Resend:
+
+    DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+    DJANGO_EMAIL_HOST=smtp.resend.com
+    DJANGO_EMAIL_PORT=587
+    DJANGO_EMAIL_HOST_USER=resend
+    DJANGO_EMAIL_HOST_PASSWORD=your-resend-api-key
+    DJANGO_EMAIL_USE_TLS=True
+    DJANGO_DEFAULT_FROM_EMAIL=Musician's Arena <no-reply@musicianz.site>
+
+Resend SMTP uses `resend` as the username and a Resend API key as the password;
+it does not require a conventional mailbox password. Keep the key only in the
+server's ignored `backend/.env` file, never in source control or chat. The
+sender address must be on the verified Resend domain. Port 587 with STARTTLS
+matches the current application settings. Email verification and password
+recovery cannot work end to end until these production values are set and the
+server is restarted.
+
 Edit the Compose environment:
 
     nano infra/.env.production

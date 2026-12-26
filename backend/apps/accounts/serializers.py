@@ -1,3 +1,5 @@
+import re
+
 from django.contrib.auth import authenticate
 from rest_framework import serializers
 
@@ -18,6 +20,7 @@ class UserSummarySerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(required=True)
     password = serializers.CharField(write_only=True, min_length=8)
     display_name = serializers.CharField(write_only=True)
     capabilities = serializers.ListField(
@@ -39,7 +42,15 @@ class RegisterSerializer(serializers.ModelSerializer):
             "display_name",
         ]
         read_only_fields = ["id"]
-        extra_kwargs = {"role": {"required": False}}
+        extra_kwargs = {
+            "role": {"required": False},
+            "phone": {"required": True, "allow_blank": False, "allow_null": False},
+        }
+
+    def validate_phone(self, value):
+        if not re.fullmatch(r"\+?[0-9]+", value):
+            raise serializers.ValidationError("Enter a valid phone number.")
+        return value
 
     def validate(self, attrs):
         requested = attrs.get("capabilities")
@@ -66,6 +77,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
 
         user = User(**validated_data)
+        user.status = User.Status.PENDING_VERIFICATION
         user.set_password(password)
         user.save()
 
@@ -88,15 +100,44 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    username = serializers.CharField()
+    identifier = serializers.CharField(required=False, allow_blank=False)
+    username = serializers.CharField(required=False, allow_blank=False, write_only=True)
     password = serializers.CharField(write_only=True)
 
     def validate(self, attrs):
-        user = authenticate(username=attrs["username"], password=attrs["password"])
+        identifier = attrs.get("identifier") or attrs.get("username")
+        if not identifier:
+            raise serializers.ValidationError("Username or email is required.")
+        user = authenticate(username=identifier, password=attrs["password"])
+        if not user and "@" in identifier:
+            account = User.objects.filter(email__iexact=identifier).first()
+            if account:
+                user = authenticate(username=account.username, password=attrs["password"])
         if not user:
             raise serializers.ValidationError("Invalid username or password.")
+        if user.status == User.Status.PENDING_VERIFICATION and not user.email_verified_at:
+            raise serializers.ValidationError({"verification_required": "Verify your email before signing in."})
         attrs["user"] = user
         return attrs
+
+
+class EmailVerificationRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class EmailVerificationConfirmSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    code = serializers.RegexField(r"^\d{6}$", error_messages={"invalid": "Enter the six-digit code from your email."})
+
+
+class PasswordResetConfirmSerializer(EmailVerificationConfirmSerializer):
+    new_password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate_new_password(self, value):
+        from django.contrib.auth.password_validation import validate_password
+
+        validate_password(value)
+        return value
 
 
 class AddCapabilitySerializer(serializers.Serializer):

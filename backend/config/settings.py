@@ -214,6 +214,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "auth_register": config("DJANGO_AUTH_REGISTER_THROTTLE_RATE", default="10/hour"),
         "auth_login": config("DJANGO_AUTH_LOGIN_THROTTLE_RATE", default="20/hour"),
+        "auth_verification": config("DJANGO_AUTH_VERIFICATION_THROTTLE_RATE", default="10/hour"),
+        "auth_password_reset": config("DJANGO_AUTH_PASSWORD_RESET_THROTTLE_RATE", default="10/hour"),
         "profile_write": config("DJANGO_PROFILE_WRITE_THROTTLE_RATE", default="30/hour"),
         "media_upload": config("DJANGO_MEDIA_UPLOAD_THROTTLE_RATE", default="30/hour"),
         "gig_write": config("DJANGO_GIG_WRITE_THROTTLE_RATE", default="40/hour"),
@@ -228,6 +230,19 @@ REST_FRAMEWORK = {
 }
 
 AUTH_TOKEN_TTL_SECONDS = config("DJANGO_AUTH_TOKEN_TTL_SECONDS", default=2592000, cast=int)
+AUTH_CODE_TTL_MINUTES = config("DJANGO_AUTH_CODE_TTL_MINUTES", default=10, cast=int)
+AUTH_CODE_MAX_ATTEMPTS = config("DJANGO_AUTH_CODE_MAX_ATTEMPTS", default=5, cast=int)
+
+EMAIL_BACKEND = config(
+    "DJANGO_EMAIL_BACKEND",
+    default="django.core.mail.backends.console.EmailBackend" if not IS_PRODUCTION else "django.core.mail.backends.smtp.EmailBackend",
+)
+EMAIL_HOST = config("DJANGO_EMAIL_HOST", default="")
+EMAIL_PORT = config("DJANGO_EMAIL_PORT", default=587, cast=int)
+EMAIL_HOST_USER = config("DJANGO_EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = config("DJANGO_EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = config("DJANGO_EMAIL_USE_TLS", default=True, cast=bool)
+DEFAULT_FROM_EMAIL = config("DJANGO_DEFAULT_FROM_EMAIL", default="Musician's Arena <no-reply@musicianz.site>")
 
 
 REDIS_URL = config("REDIS_URL", default="redis://127.0.0.1:6379/0")

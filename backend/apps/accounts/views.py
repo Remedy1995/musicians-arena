@@ -1,19 +1,24 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, permissions, status
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import UserCapability
+from apps.accounts.models import AuthCode, User, UserCapability
 from apps.accounts.serializers import (
     AddCapabilitySerializer,
     AuthResponseSerializer,
     DeleteAccountSerializer,
+    EmailVerificationConfirmSerializer,
+    EmailVerificationRequestSerializer,
     LoginSerializer,
+    PasswordResetConfirmSerializer,
     RegisterSerializer,
     UserSummarySerializer,
 )
+from apps.accounts.services import AuthCodeError, consume_auth_code, send_auth_code
 from apps.notifications.models import PushDevice
 from apps.profiles.models import ClientProfile, TalentMedia, TalentProfile, TalentSkill, UserProfile
 from apps.common.throttling import ScopedWriteThrottleMixin
@@ -28,7 +33,16 @@ class RegisterView(ScopedWriteThrottleMixin, generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        return Response(AuthResponseSerializer.from_user(user), status=status.HTTP_201_CREATED)
+        send_auth_code(user, AuthCode.Purpose.EMAIL_VERIFICATION)
+        return Response(
+            {
+                "verification_required": True,
+                "email": user.email,
+                "username": user.username,
+                "message": "We sent a verification code to your email.",
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class LoginView(ScopedWriteThrottleMixin, APIView):
@@ -40,6 +54,74 @@ class LoginView(ScopedWriteThrottleMixin, APIView):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return Response(AuthResponseSerializer.from_user(serializer.validated_data["user"]))
+
+
+class SendEmailVerificationView(ScopedWriteThrottleMixin, APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth_verification"
+
+    def post(self, request):
+        serializer = EmailVerificationRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=serializer.validated_data["email"]).first()
+        if user and user.is_active and not user.email_verified_at:
+            send_auth_code(user, AuthCode.Purpose.EMAIL_VERIFICATION)
+        return Response({"message": "If an account exists, a verification code has been sent."})
+
+
+class ConfirmEmailVerificationView(ScopedWriteThrottleMixin, APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth_verification"
+
+    def post(self, request):
+        serializer = EmailVerificationConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=serializer.validated_data["email"], is_active=True).first()
+        if not user:
+            return Response({"detail": "The verification details are not valid."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            consume_auth_code(user, AuthCode.Purpose.EMAIL_VERIFICATION, serializer.validated_data["code"])
+        except AuthCodeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        user.email_verified_at = timezone.now()
+        user.status = User.Status.ACTIVE
+        user.save(update_fields=["email_verified_at", "status", "updated_at"])
+        return Response(AuthResponseSerializer.from_user(user))
+
+
+class RequestPasswordResetView(ScopedWriteThrottleMixin, APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth_password_reset"
+
+    def post(self, request):
+        serializer = EmailVerificationRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=serializer.validated_data["email"], is_active=True).first()
+        if user:
+            send_auth_code(user, AuthCode.Purpose.PASSWORD_RESET)
+        return Response({"message": "If an account exists, a password reset code has been sent."})
+
+
+class ConfirmPasswordResetView(ScopedWriteThrottleMixin, APIView):
+    permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth_password_reset"
+
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=serializer.validated_data["email"], is_active=True).first()
+        if not user:
+            return Response({"detail": "The reset details are not valid."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            consume_auth_code(user, AuthCode.Purpose.PASSWORD_RESET, serializer.validated_data["code"])
+        except AuthCodeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(serializer.validated_data["new_password"])
+        user.email_verified_at = user.email_verified_at or timezone.now()
+        user.status = User.Status.ACTIVE
+        user.save(update_fields=["password", "email_verified_at", "status", "updated_at"])
+        Token.objects.filter(user=user).delete()
+        return Response({"message": "Your password has been reset. You can now sign in."})
 
 
 class AddCapabilityView(ScopedWriteThrottleMixin, APIView):
