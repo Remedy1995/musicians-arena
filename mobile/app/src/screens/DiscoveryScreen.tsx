@@ -553,10 +553,6 @@ function TalentDetailScreen({
   const pendingInvitationCount = Object.values(invitationStatuses).filter((status) => status === "invited").length;
   const acceptedInvitationCount = Object.values(invitationStatuses).filter((status) => status === "invite_accepted").length;
 
-  if (selectedPortfolioMedia) {
-    return <TalentPortfolioMediaScreen media={selectedPortfolioMedia} onBack={() => setSelectedPortfolioMedia(null)} />;
-  }
-
   useEffect(() => {
     if (role !== "client" || !talent?.user_id || !availableGigs.length) {
       setInvitationStatuses({});
@@ -586,6 +582,11 @@ function TalentDetailScreen({
       cancelled = true;
     };
   }, [availableGigIds, availableGigs, role, talent?.user_id, token]);
+
+  // Keep hooks above this branch so opening media never changes hook order.
+  if (selectedPortfolioMedia) {
+    return <TalentPortfolioMediaScreen media={selectedPortfolioMedia} onBack={() => setSelectedPortfolioMedia(null)} />;
+  }
 
   function invitationStatusLabel(status?: string) {
     if (status === "invited") return "Invitation pending";
