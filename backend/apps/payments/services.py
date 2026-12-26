@@ -640,6 +640,25 @@ def execute_paystack_payout(*, payout_id):
         transaction.on_commit(lambda: notify_payout_event(payout=payout, event="failed"))
         return payout
 
+    minimum_transfer_amount = money(settings.PAYSTACK_MIN_TRANSFER_AMOUNT)
+    if money(payout.net_amount) < minimum_transfer_amount:
+        payout.status = Payout.Status.FAILED
+        payout.metadata_json = {
+            **(payout.metadata_json or {}),
+            "last_error": (
+                f"Payout is below the provider minimum of "
+                f"{minimum_transfer_amount:.2f} {payout.booking.currency_code}."
+            ),
+        }
+        payout.save(update_fields=["status", "metadata_json", "updated_at"])
+        successful_collection_payments(payout.booking).filter(
+            fund_state=Payment.FundState.RELEASE_PENDING,
+        ).update(fund_state=Payment.FundState.HELD)
+        from apps.notifications.services import notify_payout_event
+
+        transaction.on_commit(lambda: notify_payout_event(payout=payout, event="failed"))
+        return payout
+
     # A recipient may be added after the initial completion attempt. Move the
     # held ledger entries into release_pending only when a transfer can run.
     successful_collection_payments(payout.booking).filter(

@@ -420,6 +420,53 @@ class BookingPaymentPolicyTests(TestCase):
         )
         self.assertFalse(paystack_request.called)
 
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True, PAYSTACK_MIN_TRANSFER_AMOUNT="1.00")
+    @patch("apps.payments.services._paystack_request")
+    def test_payout_below_provider_minimum_stays_held(self, paystack_request):
+        booking = self.make_booking()
+        for payment_type, amount in [
+            (Payment.PaymentType.DEPOSIT, Decimal("0.40")),
+            (Payment.PaymentType.BALANCE, Decimal("0.60")),
+        ]:
+            payment = create_successful_held_payment(
+                booking=booking,
+                payer=self.client_user,
+                payment_type=payment_type,
+                amount=amount,
+            )
+            payment.fund_state = Payment.FundState.RELEASE_PENDING
+            payment.save(update_fields=["fund_state", "updated_at"])
+        payout = Payout.objects.create(
+            booking=booking,
+            payee=self.talent_user,
+            gross_amount=Decimal("1.00"),
+            commission_amount=Decimal("0.10"),
+            net_amount=Decimal("0.90"),
+            status=Payout.Status.PENDING,
+            payout_method=Payout.PayoutMethod.MOBILE_MONEY,
+        )
+        PayoutRecipient.objects.create(
+            user=self.talent_user,
+            recipient_type=PayoutRecipient.RecipientType.MOBILE_MONEY,
+            display_name="Talent",
+            masked_account="****4987",
+            bank_code="MTN",
+            recipient_code="RCP_saved",
+            status=PayoutRecipient.Status.ACTIVE,
+            metadata_json={"provider_id": "66", "provider_name": "MTN Mobile Money"},
+        )
+
+        execute_paystack_payout(payout_id=payout.id)
+
+        payout.refresh_from_db()
+        self.assertEqual(payout.status, Payout.Status.FAILED)
+        self.assertIn("provider minimum of 1.00 GHS", payout.metadata_json["last_error"])
+        self.assertFalse(paystack_request.called)
+        self.assertEqual(
+            booking.payments.filter(fund_state=Payment.FundState.HELD).count(),
+            2,
+        )
+
     @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
     @patch("apps.payments.tasks.execute_payout_task.delay")
     def test_configuring_a_recipient_retries_a_missing_recipient_payout(self, enqueue_payout):
