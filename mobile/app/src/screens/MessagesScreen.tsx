@@ -93,7 +93,7 @@ export function MessagesScreen({
       }
     },
   });
-  const { connected, markRead, sendTextMessage } = chatSocket;
+  const { markRead, sendTextMessage } = chatSocket;
 
   useEffect(() => {
     if (!focusedConversationId) return;
@@ -204,7 +204,7 @@ export function MessagesScreen({
       />
 
       <View style={styles.section}>
-        <SectionHeader title="Recent conversations" action={connected ? "Live" : "Standard sync"} />
+        <SectionHeader title="Recent conversations" />
         <View style={styles.list}>
           {marketplace.conversations.map((item) => {
             const other = getConversationParticipant(item, currentUser.id);

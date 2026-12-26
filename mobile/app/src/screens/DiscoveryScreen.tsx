@@ -243,7 +243,6 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
       <NotificationInboxScreen
         notifications={marketplace.notifications}
         unreadCount={marketplace.unreadCount}
-        connected={marketplace.notificationSocketConnected}
         error={notificationError}
         onBack={() => setInboxOpen(false)}
         onSelect={(notification) => void handleNotificationPress(notification)}
@@ -408,14 +407,12 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
 function NotificationInboxScreen({
   notifications,
   unreadCount,
-  connected,
   error,
   onBack,
   onSelect,
 }: {
   notifications: NotificationItem[];
   unreadCount: number;
-  connected: boolean;
   error: string | null;
   onBack: () => void;
   onSelect: (notification: NotificationItem) => void;
@@ -450,7 +447,7 @@ function NotificationInboxScreen({
       <View style={[styles.modalHeader, styles.notificationHeader]}>
         <View>
           <Text style={styles.modalTitle}>Notification inbox</Text>
-          <Text style={styles.modalSubtitle}>Unread {unreadCount} • {connected ? "Live" : "Reconnecting"}</Text>
+          <Text style={styles.modalSubtitle}>Unread {unreadCount}</Text>
         </View>
         <Pressable onPress={onBack} style={styles.detailBackButton} accessibilityRole="button" accessibilityLabel="Back to discovery">
           <MaterialCommunityIcons name="arrow-left" size={21} color={theme.semanticColors.textPrimary} />
@@ -463,10 +460,6 @@ function NotificationInboxScreen({
             <Text style={styles.notificationSummaryBody}>
               {unreadCount > 0 ? "Tap an update to open the related booking, gig, or conversation." : "We'll keep your latest activity here."}
             </Text>
-          </View>
-          <View style={[styles.notificationConnectionPill, connected ? styles.notificationConnectionLive : styles.notificationConnectionOffline]}>
-            <View style={styles.notificationConnectionDot} />
-            <Text style={styles.notificationConnectionLabel}>{connected ? "Live" : "Reconnecting"}</Text>
           </View>
         </View>
         {notifications.length === 0 ? <Text style={styles.emptyText}>No activity yet.</Text> : null}
@@ -1446,31 +1439,6 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
     lineHeight: theme.typography.lineHeight.xs,
     color: theme.semanticColors.textSecondary,
-  },
-  notificationConnectionPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[1],
-    borderRadius: theme.radius.pill,
-    paddingHorizontal: theme.spacing[2],
-    paddingVertical: 5,
-  },
-  notificationConnectionLive: {
-    backgroundColor: theme.semanticColors.surface,
-  },
-  notificationConnectionOffline: {
-    backgroundColor: theme.semanticColors.warningSoft,
-  },
-  notificationConnectionDot: {
-    width: 6,
-    height: 6,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.teal[500],
-  },
-  notificationConnectionLabel: {
-    fontFamily: theme.typography.fontFamily.bodySemibold,
-    fontSize: theme.typography.size.xs,
-    color: theme.semanticColors.primary,
   },
   notificationGroup: {
     gap: theme.spacing[1],
