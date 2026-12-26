@@ -792,7 +792,7 @@ def process_paystack_transfer_webhook(*, event, data):
         payout.status = Payout.Status.PAID
         payout.paid_at = timezone.now()
         successful_collection_payments(payout.booking).filter(
-            fund_state=Payment.FundState.RELEASE_PENDING,
+            fund_state__in=[Payment.FundState.HELD, Payment.FundState.RELEASE_PENDING],
         ).update(fund_state=Payment.FundState.RELEASED)
     elif event == "transfer.failed":
         payout.status = Payout.Status.FAILED

@@ -1,7 +1,7 @@
 from celery import shared_task
 from django.conf import settings
 
-from apps.payments.models import Payout
+from apps.payments.models import Payment, Payout
 from apps.payments.services import RETRYABLE_PAYOUT_ERRORS, execute_paystack_payout, execute_paystack_refund
 
 
@@ -25,6 +25,10 @@ def execute_payout_task(self, payout_id):
         }
         payout.save(update_fields=["idempotency_key", "provider_reference", "status", "metadata_json", "updated_at"])
         if payout.status == Payout.Status.FAILED:
+            Payment.objects.filter(
+                booking_id=payout.booking_id,
+                fund_state=Payment.FundState.RELEASE_PENDING,
+            ).update(fund_state=Payment.FundState.HELD)
             from apps.notifications.services import notify_payout_event
 
             notify_payout_event(payout=payout, event="failed")
@@ -36,6 +40,12 @@ def execute_payout_task(self, payout_id):
 @shared_task
 def reconcile_pending_payouts_task():
     """Recover payout dispatches missed while the API or worker was unavailable."""
+    # Older failed attempts may have left funds in the intermediate state. Repair
+    # that state on every pass before considering any new transfer dispatches.
+    Payment.objects.filter(
+        booking_id__in=Payout.objects.filter(status=Payout.Status.FAILED).values("booking_id"),
+        fund_state=Payment.FundState.RELEASE_PENDING,
+    ).update(fund_state=Payment.FundState.HELD)
     if not settings.PAYSTACK_TRANSFERS_ENABLED:
         return 0
 

@@ -571,6 +571,37 @@ class BookingPaymentPolicyTests(TestCase):
         self.assertEqual(reconcile_pending_payouts_task(), 0)
         enqueue_payout.assert_not_called()
 
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.tasks.execute_payout_task.delay")
+    def test_reconciler_repairs_failed_payout_funds_without_retrying_known_transfer(self, enqueue_payout):
+        booking = self.make_booking()
+        payment = create_successful_held_payment(
+            booking=booking,
+            payer=self.client_user,
+            payment_type=Payment.PaymentType.FULL,
+            amount=Decimal("100.00"),
+        )
+        payment.fund_state = Payment.FundState.RELEASE_PENDING
+        payment.save(update_fields=["fund_state", "updated_at"])
+        Payout.objects.create(
+            booking=booking,
+            payee=self.talent_user,
+            gross_amount=Decimal("100.00"),
+            commission_amount=Decimal("10.00"),
+            net_amount=Decimal("90.00"),
+            status=Payout.Status.FAILED,
+            payout_method=Payout.PayoutMethod.MOBILE_MONEY,
+            provider_reference="ma_payout_known_failure",
+            metadata_json={"last_error": "Provider rejected transfer."},
+        )
+
+        from apps.payments.tasks import reconcile_pending_payouts_task
+
+        self.assertEqual(reconcile_pending_payouts_task(), 0)
+        payment.refresh_from_db()
+        self.assertEqual(payment.fund_state, Payment.FundState.HELD)
+        enqueue_payout.assert_not_called()
+
     def test_completion_is_not_available_before_event_end(self):
         booking = self.make_booking()
         create_successful_held_payment(
