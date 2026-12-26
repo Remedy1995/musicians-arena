@@ -292,8 +292,8 @@ export function AuthScreen({ initialMode, onAuthenticated, onBack, onSwitchMode 
             <View style={styles.connectionNotice}>
               <ActivityIndicator size="small" color={theme.semanticColors.primary} />
               <View style={styles.connectionCopy}>
-                <Text style={styles.connectionTitle}>Connecting</Text>
-                <Text style={styles.connectionBody}>We’re reaching the Musician's Arena server now.</Text>
+                <Text style={styles.connectionTitle}>Loading</Text>
+                <Text style={styles.connectionBody}>Preparing your Musician's Arena account.</Text>
               </View>
             </View>
           ) : null}

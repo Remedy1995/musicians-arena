@@ -65,7 +65,6 @@ export function useMarketplaceData(token: string) {
   const [gigSearchLoading, setGigSearchLoading] = useState(false);
   const [gigSearchError, setGigSearchError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notificationSocketConnected, setNotificationSocketConnected] = useState(false);
   const loadingMoreGigsRef = useRef(false);
   const loadingMoreMyGigsRef = useRef(false);
   const gigQueryRef = useRef<GigListQuery>({});
@@ -190,7 +189,6 @@ export function useMarketplaceData(token: string) {
 
       socket.onopen = () => {
         reconnectAttempts = 0;
-        if (isMounted) setNotificationSocketConnected(true);
       };
 
       socket.onmessage = (messageEvent) => {
@@ -213,15 +211,11 @@ export function useMarketplaceData(token: string) {
 
       socket.onclose = () => {
         if (!isMounted) return;
-        setNotificationSocketConnected(false);
         const delay = Math.min(1000 * 2 ** reconnectAttempts, 8000);
         reconnectAttempts += 1;
         reconnectTimeout = setTimeout(connect, delay);
       };
 
-      socket.onerror = () => {
-        if (isMounted) setNotificationSocketConnected(false);
-      };
     };
 
     connect();
@@ -232,7 +226,6 @@ export function useMarketplaceData(token: string) {
         clearTimeout(reconnectTimeout);
       }
       socket?.close();
-      setNotificationSocketConnected(false);
     };
   }, [token]);
 
@@ -374,6 +367,5 @@ export function useMarketplaceData(token: string) {
     searchGigs,
     loadMoreGigs,
     loadMoreMyGigs,
-    notificationSocketConnected,
   };
 }

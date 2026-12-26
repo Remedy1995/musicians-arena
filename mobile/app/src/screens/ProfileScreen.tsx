@@ -670,7 +670,7 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
               <View style={styles.payoutSection}>
                 <SectionHeader
                   title={payoutForm.recipientType === "mobile_money" ? "Mobile-money payout" : "Bank payout"}
-                  action={hasSavedPayoutForSelectedType ? "Connected" : "Not set"}
+                  action={hasSavedPayoutForSelectedType ? "Saved" : "Not set"}
                 />
                 <Text style={styles.categoryIntro}>
                   {payoutForm.recipientType === "mobile_money"
