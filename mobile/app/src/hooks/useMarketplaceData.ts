@@ -23,6 +23,7 @@ type MarketplaceDataState = {
   gigs: GigListItem[];
   myGigs: GigListItem[];
   gigsCount: number;
+  allGigsCount: number;
   myGigsCount: number;
   bookings: BookingItem[];
   conversations: ConversationItem[];
@@ -42,6 +43,7 @@ const initialState: MarketplaceDataState = {
   gigs: [],
   myGigs: [],
   gigsCount: 0,
+  allGigsCount: 0,
   myGigsCount: 0,
   bookings: [],
   conversations: [],
@@ -100,6 +102,7 @@ export function useMarketplaceData(token: string) {
         gigs: gigsResult?.status === "fulfilled" ? gigsResult.value.results : current.gigs,
         myGigs: myGigsResult?.status === "fulfilled" ? myGigsResult.value.results : current.myGigs,
         gigsCount: gigsResult?.status === "fulfilled" ? gigsResult.value.count : current.gigsCount,
+        allGigsCount: gigsResult?.status === "fulfilled" ? gigsResult.value.count : current.allGigsCount,
         myGigsCount: myGigsResult?.status === "fulfilled" ? myGigsResult.value.count : current.myGigsCount,
         gigsNextPage:
           gigsResult?.status === "fulfilled" && gigsResult.value.next

@@ -164,6 +164,7 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
     ...marketplace.eventTypes.map((eventType) => ({ key: `event:${eventType.id}`, label: eventType.name })),
   ];
   const gigs = hasGigQuery ? marketplace.gigs : marketplace.gigs.slice(0, 3);
+  const hasOpenGigs = marketplace.allGigsCount > 0;
   const roleSummary =
     role === "client"
       ? {
@@ -360,35 +361,43 @@ export function DiscoveryScreen({ role, currentUser, token, onNavigateTab, onWor
 
       {role === "talent" ? (
         <View style={styles.section}>
-          <SectionHeader title={roleSummary.gigsTitle} action="View all" onActionPress={openAllGigs} />
-          {searchPanel}
-          <View style={styles.gigList}>
-            {gigs.map((gig) => (
-              <Pressable key={gig.id} onPress={() => onOpenGig?.(gig.id)}>
-                <GigCard
-                  title={gig.title}
-                  venue={[gig.city, gig.region].filter(Boolean).join(", ")}
-                  timing={formatEventMoment(gig.event_date, gig.start_time)}
-                  budget={formatBudget(gig.currency_code, gig.budget_min, gig.budget_max)}
-                  urgency={gig.is_urgent ? "Urgent" : gig.availability_label}
-                  roles={gig.required_categories.map((item) => item.name)}
-                  metaLabel="Tap to view opportunity details."
-                />
-              </Pressable>
-            ))}
-            {!gigs.length ? (
-              <Text style={styles.emptyText}>
-                {hasGigQuery ? "No opportunities match these filters yet." : "No open opportunities are available yet."}
-              </Text>
-            ) : null}
-            {hasGigQuery && marketplace.gigsNextPage ? (
-              <SecondaryButton
-                label={marketplace.loadingMoreGigs ? "Loading opportunities..." : "Load more opportunities"}
-                disabled={marketplace.loadingMoreGigs}
-                onPress={() => void marketplace.loadMoreGigs()}
-              />
-            ) : null}
-          </View>
+          <SectionHeader
+            title={roleSummary.gigsTitle}
+            action={hasOpenGigs ? "View all" : undefined}
+            onActionPress={hasOpenGigs ? openAllGigs : undefined}
+          />
+          {hasOpenGigs ? (
+            <>
+              {searchPanel}
+              <View style={styles.gigList}>
+                {gigs.map((gig) => (
+                  <Pressable key={gig.id} onPress={() => onOpenGig?.(gig.id)}>
+                    <GigCard
+                      title={gig.title}
+                      venue={[gig.city, gig.region].filter(Boolean).join(", ")}
+                      timing={formatEventMoment(gig.event_date, gig.start_time)}
+                      budget={formatBudget(gig.currency_code, gig.budget_min, gig.budget_max)}
+                      urgency={gig.is_urgent ? "Urgent" : gig.availability_label}
+                      roles={gig.required_categories.map((item) => item.name)}
+                      metaLabel="Tap to view opportunity details."
+                    />
+                  </Pressable>
+                ))}
+                {!gigs.length ? (
+                  <Text style={styles.emptyText}>No opportunities match these filters yet.</Text>
+                ) : null}
+                {hasGigQuery && marketplace.gigsNextPage ? (
+                  <SecondaryButton
+                    label={marketplace.loadingMoreGigs ? "Loading opportunities..." : "Load more opportunities"}
+                    disabled={marketplace.loadingMoreGigs}
+                    onPress={() => void marketplace.loadMoreGigs()}
+                  />
+                ) : null}
+              </View>
+            </>
+          ) : (
+            <Text style={styles.emptyText}>No gigs available.</Text>
+          )}
         </View>
       ) : null}
 

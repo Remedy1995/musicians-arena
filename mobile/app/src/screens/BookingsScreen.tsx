@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
-import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { UserRole } from "../AppShell";
 import { useMarketplaceData } from "../hooks/useMarketplaceData";
@@ -923,48 +923,60 @@ export function BookingsScreen({
         onRequestClose={() => setReviewOpen(false)}
       >
         <ModalSurface style={styles.confirmOverlay}>
-          <View style={styles.confirmCard}>
-            <Text style={styles.confirmTitle}>Rate {reviewCounterpartLabel}</Text>
-            <Text style={styles.confirmBody}>This is shared once you submit and cannot be edited afterward.</Text>
-            <View style={styles.starPickerRow}>
-              {[1, 2, 3, 4, 5].map((value) => (
-                <Pressable
-                  key={value}
-                  onPress={() => setReviewRating(value)}
-                  accessibilityLabel={`${value} star${value === 1 ? "" : "s"}`}
-                  hitSlop={8}
-                >
-                  <MaterialCommunityIcons
-                    name={value <= reviewRating ? "star" : "star-outline"}
-                    size={32}
-                    color={theme.colors.gold[500]}
-                  />
-                </Pressable>
-              ))}
-            </View>
-            <TextField
-              label="Comment (optional)"
-              value={reviewComment}
-              onChangeText={setReviewComment}
-              multiline
-              placeholder="What stood out about this booking?"
-            />
-            {reviewError ? <Text style={styles.error}>{reviewError}</Text> : null}
-            <View style={styles.confirmActions}>
-              <View style={styles.confirmActionItem}>
-                <SecondaryButton label="Cancel" onPress={() => setReviewOpen(false)} />
-              </View>
-              <View style={styles.confirmActionItem}>
-                <PrimaryButton
-                  label={reviewSubmitting ? "Submitting..." : "Submit review"}
-                  disabled={reviewSubmitting}
-                  onPress={() => {
-                    void handleSubmitReview();
-                  }}
+          <KeyboardAvoidingView
+            style={styles.reviewKeyboard}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          >
+            <ScrollView
+              contentContainerStyle={styles.confirmScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+              automaticallyAdjustKeyboardInsets
+            >
+              <View style={styles.confirmCard}>
+                <Text style={styles.confirmTitle}>Rate {reviewCounterpartLabel}</Text>
+                <Text style={styles.confirmBody}>This is shared once you submit and cannot be edited afterward.</Text>
+                <View style={styles.starPickerRow}>
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <Pressable
+                      key={value}
+                      onPress={() => setReviewRating(value)}
+                      accessibilityLabel={`${value} star${value === 1 ? "" : "s"}`}
+                      hitSlop={8}
+                    >
+                      <MaterialCommunityIcons
+                        name={value <= reviewRating ? "star" : "star-outline"}
+                        size={32}
+                        color={theme.colors.gold[500]}
+                      />
+                    </Pressable>
+                  ))}
+                </View>
+                <TextField
+                  label="Comment (optional)"
+                  value={reviewComment}
+                  onChangeText={setReviewComment}
+                  multiline
+                  placeholder="What stood out about this booking?"
                 />
+                {reviewError ? <Text style={styles.error}>{reviewError}</Text> : null}
+                <View style={styles.confirmActions}>
+                  <View style={styles.confirmActionItem}>
+                    <SecondaryButton label="Cancel" onPress={() => setReviewOpen(false)} />
+                  </View>
+                  <View style={styles.confirmActionItem}>
+                    <PrimaryButton
+                      label={reviewSubmitting ? "Submitting..." : "Submit review"}
+                      disabled={reviewSubmitting}
+                      onPress={() => {
+                        void handleSubmitReview();
+                      }}
+                    />
+                  </View>
+                </View>
               </View>
-            </View>
-          </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
         </ModalSurface>
       </AppModal>
     </Screen>
@@ -2285,9 +2297,15 @@ const styles = StyleSheet.create({
   },
   confirmOverlay: {
     flex: 1,
+    backgroundColor: theme.semanticColors.overlay,
+  },
+  reviewKeyboard: {
+    flex: 1,
+  },
+  confirmScrollContent: {
+    flexGrow: 1,
     justifyContent: "center",
     padding: theme.layout.screenPadding,
-    backgroundColor: theme.semanticColors.overlay,
   },
   confirmCard: {
     gap: theme.spacing[3],
