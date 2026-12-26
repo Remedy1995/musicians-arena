@@ -113,11 +113,13 @@ class PayoutProviderSerializer(serializers.Serializer):
 class PayoutRecipientCreateSerializer(serializers.Serializer):
     recipient_type = serializers.ChoiceField(choices=PayoutRecipient.RecipientType.choices)
     display_name = serializers.CharField(max_length=255)
-    account_number = serializers.CharField(max_length=64, write_only=True)
+    account_number = serializers.CharField(max_length=64, write_only=True, required=False, allow_blank=True)
     provider_id = serializers.CharField(max_length=64)
 
     def validate_account_number(self, value):
         normalized = value.strip().replace(" ", "")
+        if not normalized:
+            return ""
         if not normalized.isdigit() or len(normalized) < 8:
             raise serializers.ValidationError("Enter a valid payout account or mobile-money number.")
         return normalized

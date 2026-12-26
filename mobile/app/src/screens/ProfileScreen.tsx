@@ -78,6 +78,7 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
     accountNumber: "",
     providerId: "",
   });
+  const hasSavedPayoutForSelectedType = payoutRecipient?.recipient_type === payoutForm.recipientType;
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
   const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null);
@@ -669,7 +670,7 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
               <View style={styles.payoutSection}>
                 <SectionHeader
                   title={payoutForm.recipientType === "mobile_money" ? "Mobile-money payout" : "Bank payout"}
-                  action={payoutRecipient ? "Connected" : "Not set"}
+                  action={hasSavedPayoutForSelectedType ? "Connected" : "Not set"}
                 />
                 <Text style={styles.categoryIntro}>
                   {payoutForm.recipientType === "mobile_money"
@@ -702,9 +703,16 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
                   label={payoutForm.recipientType === "mobile_money" ? "Mobile-money number" : "Bank account number"}
                   value={payoutForm.accountNumber}
                   onChangeText={(value) => setPayoutForm((current) => ({ ...current, accountNumber: value }))}
-                  placeholder={payoutForm.recipientType === "mobile_money" ? "Mobile-money number" : "Bank account number"}
+                  placeholder={hasSavedPayoutForSelectedType && payoutRecipient?.masked_account
+                    ? `Saved as ${payoutRecipient.masked_account}`
+                    : payoutForm.recipientType === "mobile_money" ? "Mobile-money number" : "Bank account number"}
                   keyboardType={payoutForm.recipientType === "mobile_money" ? "phone-pad" : "default"}
                 />
+                {hasSavedPayoutForSelectedType && payoutRecipient?.masked_account ? (
+                  <Text style={styles.payoutProviderHint}>
+                    Saved securely as {payoutRecipient.masked_account}. Enter a new number only if you are replacing this payout account.
+                  </Text>
+                ) : null}
                 {loadingPayoutProviders ? <Text style={styles.payoutProviderHint}>Loading available providers...</Text> : null}
                 {!loadingPayoutProviders && payoutProviders.length ? (
                   <FilterDropdown
@@ -714,7 +722,7 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
                     onChange={(providerId) => setPayoutForm((current) => ({ ...current, providerId }))}
                     headerLabel={payoutForm.recipientType === "mobile_money" ? "Mobile-money network" : "Bank"}
                     menuTitle={payoutForm.recipientType === "mobile_money" ? "Choose mobile-money network" : "Choose bank"}
-                    triggerLabel={payoutProviders.find((provider) => provider.id === payoutForm.providerId)?.name || "Choose"}
+                    triggerLabel={payoutProviders.find((provider) => provider.id === payoutForm.providerId)?.name || (hasSavedPayoutForSelectedType ? payoutRecipient?.provider_name : undefined) || "Choose"}
                   />
                 ) : null}
                 {!loadingPayoutProviders && !payoutProviders.length ? (
@@ -1008,12 +1016,17 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
   }
 
   async function handleSavePayoutRecipient() {
-    if (!payoutForm.displayName.trim() || !payoutForm.accountNumber.trim() || !payoutForm.providerId.trim()) {
-      setError(
-        payoutForm.recipientType === "mobile_money"
-          ? "Add the mobile-money account name, mobile-money number, and choose a mobile-money network before saving."
-          : "Add the bank account name, bank account number, and choose a bank before saving.",
-      );
+    const accountNumber = payoutForm.accountNumber.trim();
+    if (!payoutForm.displayName.trim()) {
+      setError("Add the payout account name before saving.");
+      return;
+    }
+    if (!payoutForm.providerId.trim()) {
+      setError(payoutForm.recipientType === "mobile_money" ? "Choose a mobile-money network before saving." : "Choose a bank before saving.");
+      return;
+    }
+    if (!accountNumber && !hasSavedPayoutForSelectedType) {
+      setError(payoutForm.recipientType === "mobile_money" ? "Add the mobile-money number before saving your first payout account." : "Add the bank account number before saving your first payout account.");
       return;
     }
     setSavingPayoutRecipient(true);
@@ -1023,11 +1036,17 @@ export function ProfileScreen({ role, currentUser, token, onWorkspacePress, onOp
       const recipient = await api.savePayoutRecipient(token, {
         recipient_type: payoutForm.recipientType,
         display_name: payoutForm.displayName.trim(),
-        account_number: payoutForm.accountNumber.trim(),
+        account_number: accountNumber,
         provider_id: payoutForm.providerId.trim(),
       });
       setPayoutRecipient(recipient);
-      setPayoutForm((current) => ({ ...current, accountNumber: "" }));
+      setPayoutForm((current) => ({
+        ...current,
+        recipientType: recipient.recipient_type,
+        displayName: recipient.display_name,
+        providerId: recipient.provider_id,
+        accountNumber: "",
+      }));
       setSuccessMessage("Payout details saved securely.");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : "Unable to save payout details.");

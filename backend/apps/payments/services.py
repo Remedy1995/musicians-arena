@@ -198,11 +198,37 @@ def create_paystack_transfer_recipient(*, user, recipient_type, display_name, ac
     }:
         raise PaystackError("Unsupported Ghana payout recipient type.")
     provider = resolve_paystack_payout_provider(recipient_type=recipient_type, provider_id=provider_id)
+    normalized_account = str(account_number or "").strip()
+    existing = PayoutRecipient.objects.filter(user=user).first()
+
+    # Keep the existing secure recipient when the user is only updating its label.
+    # The raw account number is intentionally never stored or returned to the app.
+    if not normalized_account:
+        if not existing or existing.recipient_type != recipient_type:
+            raise PaystackError("Enter the payout account number to create this recipient.")
+        existing_metadata = existing.metadata_json or {}
+        existing_provider_matches = (
+            existing_metadata.get("provider_id") == provider["id"]
+            or existing.bank_code == provider["code"]
+        )
+        if not existing_provider_matches:
+            raise PaystackError("Enter the payout account number to change the payout provider.")
+        existing.display_name = display_name
+        existing.bank_code = provider["code"]
+        existing.status = PayoutRecipient.Status.ACTIVE
+        existing.metadata_json = {
+            **existing_metadata,
+            "provider": "paystack",
+            "provider_id": provider["id"],
+            "provider_name": provider["name"],
+        }
+        existing.save(update_fields=["display_name", "bank_code", "status", "metadata_json", "updated_at"])
+        return existing
 
     payload = {
         "type": recipient_type,
         "name": display_name,
-        "account_number": str(account_number).strip(),
+        "account_number": normalized_account,
         "bank_code": provider["code"],
         "currency": settings.PAYSTACK_CURRENCY,
         "email": user.email or "",

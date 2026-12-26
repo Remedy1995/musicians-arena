@@ -136,6 +136,98 @@ class PayoutRecipientViewTests(TestCase):
         self.assertEqual(paystack_request.call_args_list[1].args[2]["bank_code"], "MTN")
 
     @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    def test_recipient_readback_returns_mask_and_provider(self):
+        PayoutRecipient.objects.create(
+            user=self.user,
+            recipient_type=PayoutRecipient.RecipientType.MOBILE_MONEY,
+            display_name="Talent",
+            masked_account="****4987",
+            bank_code="MTN",
+            recipient_code="RCP_saved",
+            metadata_json={
+                "provider": "paystack",
+                "provider_id": "66",
+                "provider_name": "MTN Mobile Money",
+            },
+        )
+
+        response = self.client.get("/api/v1/payments/payout-recipient/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["masked_account"], "****4987")
+        self.assertEqual(response.data["provider_id"], "66")
+        self.assertEqual(response.data["provider_name"], "MTN Mobile Money")
+        self.assertNotIn("account_number", response.data)
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.services._paystack_request")
+    def test_existing_recipient_can_update_name_without_reentering_account(self, paystack_request):
+        recipient = PayoutRecipient.objects.create(
+            user=self.user,
+            recipient_type=PayoutRecipient.RecipientType.MOBILE_MONEY,
+            display_name="Old name",
+            masked_account="****4987",
+            bank_code="MTN",
+            recipient_code="RCP_saved",
+            metadata_json={
+                "provider": "paystack",
+                "provider_id": "66",
+                "provider_name": "MTN Mobile Money",
+            },
+        )
+        paystack_request.return_value = [
+            {"id": 66, "name": "MTN Mobile Money", "code": "MTN"},
+        ]
+
+        response = self.client.post(
+            "/api/v1/payments/payout-recipient/",
+            {
+                "recipient_type": "mobile_money",
+                "display_name": "New name",
+                "account_number": "",
+                "provider_id": "66",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        recipient.refresh_from_db()
+        self.assertEqual(recipient.display_name, "New name")
+        self.assertEqual(recipient.masked_account, "****4987")
+        self.assertEqual(recipient.recipient_code, "RCP_saved")
+        self.assertEqual(paystack_request.call_count, 1)
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.services._paystack_request")
+    def test_provider_change_requires_a_new_account_number(self, paystack_request):
+        PayoutRecipient.objects.create(
+            user=self.user,
+            recipient_type=PayoutRecipient.RecipientType.MOBILE_MONEY,
+            display_name="Talent",
+            masked_account="****4987",
+            bank_code="MTN",
+            recipient_code="RCP_saved",
+            metadata_json={"provider_id": "66", "provider_name": "MTN Mobile Money"},
+        )
+        paystack_request.return_value = [
+            {"id": 67, "name": "Telecel Cash", "code": "VOD"},
+        ]
+
+        response = self.client.post(
+            "/api/v1/payments/payout-recipient/",
+            {
+                "recipient_type": "mobile_money",
+                "display_name": "Talent",
+                "account_number": "",
+                "provider_id": "67",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("change the payout provider", response.data["detail"])
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
     def test_raw_provider_code_is_rejected(self):
         response = self.client.post(
             "/api/v1/payments/payout-recipient/",
