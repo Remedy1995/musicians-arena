@@ -954,6 +954,12 @@ export function GigsScreen({ role, marketplace, token, onNavigateTab, focusedGig
                   <Text style={styles.convertIntro}>
                     Send the amount and payment split in one offer. The talent can accept, counter, or decline these terms before booking moves forward.
                   </Text>
+                  <View style={styles.payoutContractNote}>
+                    <MaterialCommunityIcons name="information-outline" size={18} color={theme.colors.gold[600]} />
+                    <Text style={styles.payoutContractText}>
+                      Payout requirement: the talent must receive at least GHS 1.00 after platform fees. Set the quoted amount high enough to meet this minimum.
+                    </Text>
+                  </View>
                   <TextField
                     label="Quoted amount"
                     value={convertForm.quotedAmount}
@@ -1708,6 +1714,23 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     lineHeight: theme.typography.lineHeight.sm,
     color: theme.semanticColors.textSecondary,
+  },
+  payoutContractNote: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.spacing[2],
+    borderRadius: theme.radius.md,
+    padding: theme.spacing[3],
+    backgroundColor: theme.semanticColors.warningSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.gold[300],
+  },
+  payoutContractText: {
+    flex: 1,
+    fontFamily: theme.typography.fontFamily.bodyMedium,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.colors.gold[600],
   },
   convertSummaryCard: {
     borderRadius: theme.radius.lg,

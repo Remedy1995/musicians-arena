@@ -475,6 +475,9 @@ export function BookingsScreen({
                 </Text>
                 <Text style={styles.paymentLine}>Total paid: {formatMoney(selectedBooking.currency_code, paymentSummary?.total_paid)}</Text>
                 <Text style={styles.paymentLine}>Outstanding: {formatMoney(selectedBooking.currency_code, paymentSummary?.outstanding_amount)}</Text>
+                <Text style={styles.payoutContractText}>
+                  Talent payout transfers require a net amount of at least GHS 1.00 after platform fees. Smaller payouts remain held until they can be settled.
+                </Text>
                 {paymentSummary?.refund_due_amount && Number(paymentSummary.refund_due_amount) > 0 ? (
                   <Text style={styles.paymentLine}>Refund due: {formatMoney(selectedBooking.currency_code, paymentSummary.refund_due_amount)}</Text>
                 ) : null}
@@ -791,6 +794,12 @@ export function BookingsScreen({
                       ? "These acceptance terms are based on the latest counteroffer and the existing deposit split."
                       : "These acceptance terms follow the official booking breakdown already set for this booking."}
                   </Text>
+                  <View style={styles.payoutContractNote}>
+                    <MaterialCommunityIcons name="information-outline" size={18} color={theme.colors.gold[600]} />
+                    <Text style={styles.payoutContractText}>
+                      Payout requirement: the talent must receive at least GHS 1.00 after platform fees. Amounts below this threshold cannot be transferred.
+                    </Text>
+                  </View>
                   <TextField label="Quoted amount" value={acceptTerms.quotedAmount} onChangeText={() => undefined} keyboardType="phone-pad" editable={false} />
                   <TextField
                     label="Deposit amount"
@@ -1807,6 +1816,22 @@ const styles = StyleSheet.create({
     backgroundColor: theme.semanticColors.surfaceMuted,
     gap: theme.spacing[2],
     marginTop: theme.spacing[2],
+  },
+  payoutContractNote: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: theme.spacing[2],
+    borderRadius: theme.radius.md,
+    padding: theme.spacing[3],
+    backgroundColor: theme.semanticColors.warningSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.gold[300],
+  },
+  payoutContractText: {
+    fontFamily: theme.typography.fontFamily.bodyMedium,
+    fontSize: theme.typography.size.xs,
+    lineHeight: theme.typography.lineHeight.sm,
+    color: theme.colors.gold[600],
   },
   paymentActionsCard: {
     borderRadius: theme.radius.lg,
