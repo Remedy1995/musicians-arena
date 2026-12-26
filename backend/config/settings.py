@@ -275,6 +275,12 @@ CELERY_TASK_TIME_LIMIT = config("CELERY_TASK_TIME_LIMIT", default=300, cast=int)
 CELERY_TASK_SOFT_TIME_LIMIT = config("CELERY_TASK_SOFT_TIME_LIMIT", default=240, cast=int)
 CELERY_TASK_ALWAYS_EAGER = config("CELERY_TASK_ALWAYS_EAGER", default=(ENVIRONMENT == "development"), cast=bool)
 CELERY_TASK_EAGER_PROPAGATES = config("CELERY_TASK_EAGER_PROPAGATES", default=True, cast=bool)
+CELERY_BEAT_SCHEDULE = {
+    "reconcile-pending-payouts": {
+        "task": "apps.payments.tasks.reconcile_pending_payouts_task",
+        "schedule": 300.0,
+    },
+}
 
 EXPO_PUSH_ENABLED = config("EXPO_PUSH_ENABLED", default=False, cast=bool)
 EXPO_PUSH_URL = config("EXPO_PUSH_URL", default="https://exp.host/--/api/v2/push/send")

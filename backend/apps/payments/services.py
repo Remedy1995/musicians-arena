@@ -137,6 +137,12 @@ class PaystackError(Exception):
     """Raised when Paystack cannot initialize or verify a transaction."""
 
 
+RETRYABLE_PAYOUT_ERRORS = {
+    "Talent has not configured an active payout recipient.",
+    "Payout transfers are not enabled for this environment.",
+}
+
+
 def _masked_account(account_number):
     normalized = str(account_number).strip()
     return f"****{normalized[-4:]}" if len(normalized) >= 4 else "****"
@@ -272,11 +278,7 @@ def retry_recipient_pending_payouts(*, user):
     ).order_by("created_at")
     for payout in payouts:
         last_error = (payout.metadata_json or {}).get("last_error")
-        retryable_errors = {
-            "Talent has not configured an active payout recipient.",
-            "Payout transfers are not enabled for this environment.",
-        }
-        if payout.status == Payout.Status.FAILED and last_error not in retryable_errors:
+        if payout.status == Payout.Status.FAILED and last_error not in RETRYABLE_PAYOUT_ERRORS:
             continue
         if payout.status == Payout.Status.FAILED:
             payout.status = Payout.Status.PENDING

@@ -1,6 +1,8 @@
 from celery import shared_task
+from django.conf import settings
 
-from apps.payments.services import execute_paystack_payout, execute_paystack_refund
+from apps.payments.models import Payout
+from apps.payments.services import RETRYABLE_PAYOUT_ERRORS, execute_paystack_payout, execute_paystack_refund
 
 
 @shared_task(bind=True, max_retries=5)
@@ -10,6 +12,35 @@ def execute_payout_task(self, payout_id):
     except Exception as exc:
         raise self.retry(exc=exc, countdown=min(300, 30 * (self.request.retries + 1)))
     return str(payout.id)
+
+
+@shared_task
+def reconcile_pending_payouts_task():
+    """Recover payout dispatches missed while the API or worker was unavailable."""
+    if not settings.PAYSTACK_TRANSFERS_ENABLED:
+        return 0
+
+    payout_ids = Payout.objects.filter(
+        status__in=[Payout.Status.PENDING, Payout.Status.FAILED],
+        provider_reference="",
+        payee__payout_recipient__status="active",
+    ).order_by("created_at").values_list("id", flat=True)
+
+    enqueued = 0
+    for payout_id in payout_ids:
+        payout = Payout.objects.get(id=payout_id)
+        last_error = (payout.metadata_json or {}).get("last_error")
+        if payout.status == Payout.Status.FAILED and last_error not in RETRYABLE_PAYOUT_ERRORS:
+            continue
+        if payout.status == Payout.Status.FAILED:
+            payout.status = Payout.Status.PENDING
+            payout.metadata_json = {
+                key: value for key, value in (payout.metadata_json or {}).items() if key != "last_error"
+            }
+            payout.save(update_fields=["status", "metadata_json", "updated_at"])
+        execute_payout_task.delay(str(payout.id))
+        enqueued += 1
+    return enqueued
 
 
 @shared_task(bind=True, max_retries=5)

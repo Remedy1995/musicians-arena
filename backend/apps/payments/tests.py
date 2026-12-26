@@ -453,6 +453,66 @@ class BookingPaymentPolicyTests(TestCase):
         self.assertEqual(payout.status, Payout.Status.PENDING)
         enqueue_payout.assert_called_once_with(str(payout.id))
 
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.tasks.execute_payout_task.delay")
+    def test_reconciler_enqueues_pending_payout_with_active_recipient(self, enqueue_payout):
+        booking = self.make_booking()
+        payout = Payout.objects.create(
+            booking=booking,
+            payee=self.talent_user,
+            gross_amount=Decimal("100.00"),
+            commission_amount=Decimal("10.00"),
+            net_amount=Decimal("90.00"),
+            status=Payout.Status.PENDING,
+            payout_method=Payout.PayoutMethod.MOBILE_MONEY,
+        )
+        PayoutRecipient.objects.create(
+            user=self.talent_user,
+            recipient_type=PayoutRecipient.RecipientType.MOBILE_MONEY,
+            display_name="Talent",
+            masked_account="****4987",
+            bank_code="MTN",
+            recipient_code="RCP_saved",
+            status=PayoutRecipient.Status.ACTIVE,
+            metadata_json={"provider_id": "66", "provider_name": "MTN Mobile Money"},
+        )
+
+        from apps.payments.tasks import reconcile_pending_payouts_task
+
+        self.assertEqual(reconcile_pending_payouts_task(), 1)
+        enqueue_payout.assert_called_once_with(str(payout.id))
+
+    @override_settings(PAYSTACK_TRANSFERS_ENABLED=True)
+    @patch("apps.payments.tasks.execute_payout_task.delay")
+    def test_reconciler_does_not_retry_payout_with_existing_transfer_reference(self, enqueue_payout):
+        booking = self.make_booking()
+        Payout.objects.create(
+            booking=booking,
+            payee=self.talent_user,
+            gross_amount=Decimal("100.00"),
+            commission_amount=Decimal("10.00"),
+            net_amount=Decimal("90.00"),
+            status=Payout.Status.PENDING,
+            payout_method=Payout.PayoutMethod.MOBILE_MONEY,
+            provider_reference="ma_payout_existing",
+            metadata_json={"last_error": "Paystack rejected the recipient."},
+        )
+        PayoutRecipient.objects.create(
+            user=self.talent_user,
+            recipient_type=PayoutRecipient.RecipientType.MOBILE_MONEY,
+            display_name="Talent",
+            masked_account="****4987",
+            bank_code="MTN",
+            recipient_code="RCP_saved",
+            status=PayoutRecipient.Status.ACTIVE,
+            metadata_json={"provider_id": "66", "provider_name": "MTN Mobile Money"},
+        )
+
+        from apps.payments.tasks import reconcile_pending_payouts_task
+
+        self.assertEqual(reconcile_pending_payouts_task(), 0)
+        enqueue_payout.assert_not_called()
+
     def test_completion_is_not_available_before_event_end(self):
         booking = self.make_booking()
         create_successful_held_payment(
