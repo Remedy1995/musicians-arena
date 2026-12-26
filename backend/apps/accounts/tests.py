@@ -120,6 +120,52 @@ class AuthenticationChallengeTests(TestCase):
         self.assertIsNotNone(user.email_verified_at)
         self.assertIn("token", verify_response.data)
 
+    def test_retrying_matching_pending_registration_resends_code_without_duplicate_account(self):
+        payload = {
+            "username": "retry_verify_me",
+            "email": "retry-verify-me@example.com",
+            "phone": "+233200000095",
+            "password": "Password123",
+            "display_name": "Retry Verify Me",
+        }
+        first_response = self.client.post("/api/v1/auth/register/", payload, format="json")
+        self.assertEqual(first_response.status_code, 201)
+        mail.outbox.clear()
+
+        retry_response = self.client.post("/api/v1/auth/register/", payload, format="json")
+
+        self.assertEqual(retry_response.status_code, 201)
+        self.assertEqual(retry_response.data["verification_required"], True)
+        self.assertIn("fresh verification code", retry_response.data["message"])
+        self.assertEqual(User.objects.filter(email=payload["email"]).count(), 1)
+        self.assertEqual(AuthCode.objects.filter(user__email=payload["email"]).count(), 2)
+        self.assertEqual(AuthCode.objects.filter(user__email=payload["email"], used_at__isnull=True).count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_retrying_pending_registration_with_wrong_password_does_not_resend_code(self):
+        payload = {
+            "username": "retry_wrong_password",
+            "email": "retry-wrong-password@example.com",
+            "phone": "+233200000094",
+            "password": "Password123",
+            "display_name": "Retry Wrong Password",
+        }
+        first_response = self.client.post("/api/v1/auth/register/", payload, format="json")
+        self.assertEqual(first_response.status_code, 201)
+        original_code_count = AuthCode.objects.count()
+        original_email_count = len(mail.outbox)
+
+        retry_response = self.client.post(
+            "/api/v1/auth/register/",
+            {**payload, "password": "WrongPassword123"},
+            format="json",
+        )
+
+        self.assertEqual(retry_response.status_code, 400)
+        self.assertIn("couldn't match", retry_response.data["detail"])
+        self.assertEqual(AuthCode.objects.count(), original_code_count)
+        self.assertEqual(len(mail.outbox), original_email_count)
+
     def test_password_reset_uses_email_code_and_revokes_existing_tokens(self):
         user = User.objects.create_user(
             username="reset_me",

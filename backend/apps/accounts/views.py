@@ -14,6 +14,7 @@ from apps.accounts.serializers import (
     EmailVerificationConfirmSerializer,
     EmailVerificationRequestSerializer,
     LoginSerializer,
+    PendingRegistrationRetrySerializer,
     PasswordResetConfirmSerializer,
     RegisterSerializer,
     UserSummarySerializer,
@@ -30,6 +31,41 @@ class RegisterView(ScopedWriteThrottleMixin, generics.CreateAPIView):
     throttle_scope = "auth_register"
 
     def create(self, request, *args, **kwargs):
+        email = request.data.get("email")
+        pending_user = None
+        if isinstance(email, str) and email.strip():
+            pending_user = User.objects.filter(email__iexact=email.strip()).first()
+
+        if (
+            pending_user
+            and pending_user.status == User.Status.PENDING_VERIFICATION
+            and not pending_user.email_verified_at
+        ):
+            retry_serializer = PendingRegistrationRetrySerializer(data=request.data)
+            retry_serializer.is_valid(raise_exception=True)
+            details = retry_serializer.validated_data
+            matches_pending_account = (
+                pending_user.username.casefold() == details["username"].casefold()
+                and pending_user.phone == details["phone"]
+                and pending_user.check_password(details["password"])
+            )
+            if not matches_pending_account:
+                return Response(
+                    {"detail": "We couldn't match those details to an unverified signup. Check your original username, phone number, and password."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            send_auth_code(pending_user, AuthCode.Purpose.EMAIL_VERIFICATION)
+            return Response(
+                {
+                    "verification_required": True,
+                    "email": pending_user.email,
+                    "username": pending_user.username,
+                    "message": "A fresh verification code has been sent to your email.",
+                },
+                status=status.HTTP_201_CREATED,
+            )
+
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()

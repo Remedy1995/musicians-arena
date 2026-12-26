@@ -125,6 +125,19 @@ class EmailVerificationRequestSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
 
+class PendingRegistrationRetrySerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+    phone = serializers.CharField(max_length=20, allow_blank=False, allow_null=False)
+    password = serializers.CharField(write_only=True)
+    display_name = serializers.CharField(max_length=150)
+
+    def validate_phone(self, value):
+        if not re.fullmatch(r"\+?[0-9]+", value):
+            raise serializers.ValidationError("Enter a valid phone number.")
+        return value
+
+
 class EmailVerificationConfirmSerializer(serializers.Serializer):
     email = serializers.EmailField()
     code = serializers.RegexField(r"^\d{6}$", error_messages={"invalid": "Enter the six-digit code from your email."})
